@@ -1,0 +1,34 @@
+
+
+#Ignore vscode AI rules
+.github/instructions/codacy.instructions.md
+
+# LaTeX build files
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.run.xml
+*.toc
+*.synctex.gz
+*.lof
+*.lot
+*.lol
+*.nav
+*.snm
+
+# minted
+_minted-*/
+
+# latexmk
+latexmkrc
+
+# PDFs (optional – remove if you WANT to track PDFs)
+*.pdf
+
+# OS junk
+.DS_Store

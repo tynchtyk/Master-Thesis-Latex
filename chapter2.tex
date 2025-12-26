@@ -1,0 +1,709 @@
+
+
+\chapter{Methodology}
+\label{chap:Methodology_of_thesis}
+
+\section{Introduction}
+\label{sec:methodology_intro}
+
+
+This chapter presents the methodology developed to address the Multi-Goal Multi-Agent Path Finding (MG-MAPF) problem through a domain-adapted evolutionary algorithm. The proposed solution is built upon the Parameter-less Population Pyramid (P3) framework  and is extended with a set of problem-specific mechanisms tailored to the MG-MAPF problem. Core contribution is the Conflict-Hotspot Hybrid Mixing (CHHM) operator that leverages a conflict-driven linkage model to guide recombination in a structure-aware and fitness-preserving manner. Supporting components include path-based solution encoding, partial fitness evaluation, a diverse set of mutation operators, individual generation and repair algorithm, and a local search mechanism (First Improvement Hill-Climber). Together, these elements form a coherent, efficient framework for producing high-quality, conflict-free multi-agent plans under realistic time constraints.
+
+This chapter is structured as follows: Section~\ref{sec:overall_architecture} describes the overall algorithmic architecture and its stop criteria; Section~\ref{sec:encoding_fitness} defines the solution encoding and the fitness function used for evaluation; Section~\ref{sec:supporting_mechanisms} details the supporting operators and mechanisms like mutation and local search; and Section~\ref{sec:core_novelty} presents the core novel contribution, our conflict-driven linkage model and the CHHM recombination operator.
+
+\section{Overall Algorithmic Architecture}
+\label{sec:overall_architecture}
+
+The proposed methodology is built upon the Parameter-less Population Pyramid (P3) framework, as detailed in the previous chapter (\ref{sec:p3_framework_chapter}) \cite{goldman2015}.This section provides a high-level overview of this process, detailing the main evolutionary cycle and its stopping conditions.
+
+\subsection{The Main Evolutionary Cycle}
+
+\begin{algorithm}[h!]
+\caption{Main Loop of the P3 Algorithm}
+\label{alg:main_loop}
+\begin{algorithmic}[1]
+\Require Graph \( G \), Robots \( R \) \Comment{Each with start and targets}
+\State \textit{pyramid} $\gets$ emptyList()
+\State \textit{bestInd} $\gets$ \textit{null}
+
+\While{\textbf{not} stopCriteriaMet{}}
+    \State \textit{newInd} $\gets$ createSolution{} 
+    \State \textit{optInd} $\gets$ applyFIHC({\textit{newInd}}) \Comment{See Alg.~\ref{alg:fihc}}
+
+    \ForAll{\textit{level} \textbf{in} levels{}}
+        \State \textit{partnerInd} $\gets$ selectRandom({\textit{level}})
+        \State \textit{mixInd} $\gets$ optimalMix({\textit{optInd}, \textit{partnerInd}}) \Comment{See Alg.~\ref{alg:chhm_operator}}
+        \State \textit{optMixInd} $\gets$ applyFIHC({\textit{mixInd}})
+
+        \If{fitness({\textit{optMixInd}}) $<$ fitness({\textit{optInd}})}
+            \State \textit{optInd} $\gets$ \textit{optMixInd}
+        \EndIf
+    \EndFor
+
+    \State addToPyramid({\textit{pyramid}, \textit{optInd}})
+
+    \If{\textit{bestInd} = \textit{null} \textbf{or} fitness({\textit{optInd}}) $<$ fitness({\textit{bestInd}})}
+        \State \textit{bestInd} $\gets$ \textit{optInd}
+    \EndIf
+\EndWhile
+
+\State \Return \textit{bestInd}
+\end{algorithmic}
+\end{algorithm}
+
+
+The algorithm begins with an empty population pyramid and proceeds through an iterative cycle. Each iteration generates a new solution, optimizes it locally by applying First Improvement Hill-Climbing \cite{goldman2015}, integrates it into the pyramid through Optimal Mixing \cite{goldman2015}, and updates the best solution found. This process, formalized in Algorithm~\ref{alg:main_loop}, balances global exploration with local exploitation to produce conflict-free paths for multiple robots. Detailed implementations of key operations, such as solution generation, First Improvement Hill-Climbing (FIHC), and Optimal Mixing (OM) recombination, are provided in subsequent sections (see Sections~\ref{sec:fihc}, and \ref{sec:chhm_procedure}).
+
+
+\subsection{Stop Criteria}
+
+The stop criteria for the proposed algorithm is designed to balance the need for a thorough search with the practical constraints of real-world applications. The primary and overriding criterion is a hard time limit of 3 minutes per run.
+
+This choice is explicitly motivated by the demands of operational environments like automated warehouses. In such systems, a path-planning algorithm must return a high-quality, actionable solution as quickly as possible to dispatch robots without delay. An algorithm that requires an extended period to find a marginally better solution is not practical. The 3-minute budget was selected as a realistic yet sufficient timeframe for the algorithm to converge on an excellent solution for the problem scales under consideration.
+
+Notably, a termination criterion based on reaching a specific fitness value was deliberately avoided. This is because the absolute value of the sum-of-costs is heavily dependent on the specific problem instance (map size, number of agents, and goals), and the true optimal solution is not known beforehand, making it impossible to set a meaningful target fitness value a priori.
+
+\section{Solution Encoding and Evaluation}
+\label{sec:encoding_fitness}
+
+\subsection{Individual Representation}
+\label{subsec:individual_representation}
+
+In the Multi-Goal Multi-Agent Path Finding (MG-MAPF) problem, each individual in the evolutionary algorithm population encodes a candidate solution as a variable-length, linear chromosome. This chromosome represents the complete path for each agent in the set $R$, defining the sequence of goal visits and routes within graph $G$. The chromosome is structured into contiguous segments, one per agent, arranged sequentially.
+
+Formally, the segment for agent $a_i$ comprises an integer gene $\pi_i = |\tau_i|$, indicating the path length, followed by the path sequence $\tau_i = (v_0^i, v_1^i, \dots, v_m^i)$. The full conceptual chromosome concatenates these segments into a linear sequence: $[\pi_1, v_0^1, \dots, v_m^1, \pi_2, v_0^2, \dots, v_n^2, \dots]$.  A valid segment mandates two constraints: (1) the path starts at $v_0^i = s(a_i)$, and (2) the goal set $g(a_i) \subseteq \tau_i$. This encoding facilitates processing in the main evolutionary cycle (Algorithm~\ref{alg:main_loop}).
+
+To illustrate, consider a two-agent instance where Agent 1 starts at $s(a_1)$ with goals $\{g_{1A}, g_{1B}\}$, and Agent 2 starts at $s(a_2)$ with goal $\{g_{2A}\}$. A valid solution might include the path $(s(a_1), v_2^1, g_{1A}, v_4^1, g_{1B})$ (length 5) and $(s(a_2), v_1^2, g_{2A})$ (length 3). The conceptual chromosome is encoded as: $[5, s(a_1), v_2^1, g_{1A}, v_4^1, g_{1B}, 3, s(a_2), v_1^2, g_{2A}]$. A decoder uses $\pi_i$ to parse each path’s vertices. Figure~\ref{fig:chromosome_representation} illustrates this structure.
+
+This representation supports flexible encoding of MG-MAPF solutions; however, genetic operations like crossover or mutation may produce invalid chromosomes, such as paths with non-adjacent vertices or missing goals. Consequently, a path repair algorithm, detailed in Section~\ref{subsec:repair}, is applied post-operation to ensure solution validity.
+
+
+\begin{figure}[h!]
+    \centering
+    \usetikzlibrary{chains, decorations.pathreplacing}
+    \tikzset{
+        block/.style={rectangle, draw=black, minimum height=0.8cm, minimum width=0.8cm, font=\small\bfseries,  inner sep=2pt},
+        label_brace/.style={decoration={brace, amplitude=5pt, mirror}, decorate, thick},
+        gene/.style   = {draw, thick, fill=cyan!50, text=white, font=\bfseries},
+        path/.style = {draw, thick, fill=gray!40},
+    }
+    
+    \begin{tikzpicture}[start chain=main going right, node distance=0mm]
+        % Agent 1
+        \node[on chain, block, gene] (pi1) {$\pi_1$};
+        \node[on chain, block, path] (s1) {$s(a_1)$};
+        \node[on chain, block, path] (v11) {$v_1^1$};
+        \node[on chain, font=\small\bfseries, text=black] (dots1) {\dots};
+        \node[on chain, block, path] (vt1) {$v_{m}^1$};
+        
+        % Agent 2
+        \node[on chain, block, gene] (pi2) {$\pi_2$};
+        \node[on chain, block, path] (s2) {$s(a_2)$};
+        \node[on chain, block, path] (v21) {$v_1^2$};
+        \node[on chain, font=\small\bfseries, text=black] (dots2) {\dots};
+        \node[on chain, block, path] (vt2) {$v_{n}^2$};
+        
+        % Agent 3
+        \node[on chain, block, gene] (pi3) {$\pi_3$};
+        \node[on chain, block, path] (s3) {$s(a_3)$};
+        \node[on chain, block, path] (v31) {$v_1^3$};
+        \node[on chain, font=\small\bfseries, text=black] (dots3) {\dots};
+        \node[on chain, block, path] (vt3) {$v_{p}^3$};
+        
+        % Agent Labels
+        \draw[label_brace] (pi1.south west) -- (vt1.south east) node[midway, below=6pt, font=\small] {Agent 1};
+        \draw[label_brace] (pi2.south west) -- (vt2.south east) node[midway, below=6pt, font=\small] {Agent 2};
+        \draw[label_brace] (pi3.south west) -- (vt3.south east) node[midway, below=6pt, font=\small] {Agent 3};
+    \end{tikzpicture}
+    \caption{Chromosome structure for a problem with 3 agents}
+    \label{fig:chromosome_representation}
+\end{figure}
+
+% The figure environment code from above would be placed here in your document.
+\subsection{Fitness Function}
+\label{sec:fitness_function}
+
+The fitness function is a critical component of the evolutionary algorithm, as it quantifies the quality of each candidate solution (chromosome) and guides the selection process. For the Multi-Goal Multi-Agent Path Finding (MG-MAPF) problem, a solution must be evaluated on two distinct axes: its efficiency (the cost of the paths) and its feasibility (the absence of collisions).
+
+To achieve this, a penalty-based approach is employed, which combines both objectives into a single fitness value to be minimized. This method treats collisions as soft constraints, where violations incur a significant penalty, creating a strong selective pressure that favors the generation of conflict-free paths. The fitness $F(\Pi)$ for a given chromosome $\Pi$ is formally defined as:
+\begin{equation}
+    F(\Pi) = \text{SoC}(\Pi) + W_{\text{conflict}} \cdot C(\Pi)
+    \label{eq:fitness_function_methodology}
+\end{equation}
+
+The components of this function are as follows. The first term, Sum-of-Costs ($\text{SoC}(\Pi)$), is the primary optimization objective. It represents the cumulative travel time across all agents and is defined as the sum of their individual costs:
+\begin{equation}
+    \text{SoC}(\Pi) = \sum_{i=1}^{k} Cost(a_i)
+\end{equation}
+The individual cost for an agent, $Cost(a_i)$, is formally the time step at which that agent visits its final required goal:
+\begin{equation}
+    Cost(a_i) = \min \{t_c \mid (\forall v_g \in g(a_i)) (\exists t \le t_c : s_t(a_i) = v_g)\}
+\end{equation}
+The second term is the penalty, where $C(\Pi)$ is the total Conflict Count, determined by simulating the agents' movements and counting all vertex and swapping conflicts. This count is multiplied by the Conflict Penalty Weight, $W_{\text{conflict}}$, a large constant value whose magnitude ensures that a solution with even one conflict is assigned a significantly worse (higher) fitness score than any conflict-free solution. This strategy strongly prioritizes the search for feasibility before optimizing for path efficiency.
+
+\subsubsection{Conflict Detection}
+\label{sec:conflict_detection}
+
+A core component of the fitness function is the conflict count, $C(\Pi)$. The method for calculating this value depends on whether a full or partial evaluation (see \ref{sec:partial_fitness}) is being performed. In the case of a full evaluation---which is applied to newly generated individuals where partial evaluation is not possible---a systematic scan of the entire solution is performed to identify all collisions. This comprehensive process, formalized in Algorithm~\ref{alg:conflict_detection}, iterates through each time step of the plan to check for the two primary types of collisions considered in this thesis: vertex and swapping conflicts.
+
+\begin{algorithm}[h!]
+\caption{Conflict Detection Algorithm}
+\label{alg:conflict_detection}
+\begin{algorithmic}[1]
+\Require An individual solution, \textit{indiv} (a map of agent IDs to paths)
+\State \textit{conflicts} $\gets$ emptyList()
+\State \textit{horizon} $\gets$ getMaxPathLength(\textit{indiv})
+\Statex
+\For{$t \gets 1$ to \textit{horizon}}
+    \State \textit{vertexMap} $\gets$ emptyMap()
+    \State \textit{edgeMap} $\gets$ emptyMap()
+    \For{each \textit{agentId}, \textit{path} in \textit{indiv}}
+        \State $v \gets$ getLocation(\textit{path}, $t$)
+        \State $u \gets$ getLocation(\textit{path}, $t-1$)
+        \If{$v$ is in \textit{vertexMap}}
+            \State \textit{otherAgentId} $\gets$ \textit{vertexMap}[$v$]
+            \State \textit{conflicts}.add(("vertex", $t$, $v$, \textit{agentId}, \textit{otherAgentId}))
+        \Else
+            \State \textit{vertexMap}[$v$] $\gets$ \textit{agentId}
+        \EndIf
+        \If{$u \neq v$}
+            \If{edge $(v,u)$ is in \textit{edgeMap}}
+                \State \textit{otherAgentId} $\gets$ \textit{edgeMap}[$(v,u)$]
+                \State \textit{conflicts}.add(("edge", $t$, $(u,v)$, \textit{agentId}, \textit{otherAgentId}))
+            \EndIf
+            \State \textit{edgeMap}[$(u,v)$] $\gets$ \textit{agentId}
+        \EndIf
+    \EndFor
+\EndFor
+\State \Return{\textit{conflicts}}
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Partial Fitness Evaluation}
+\label{sec:partial_fitness}
+
+In any evolutionary algorithm, the fitness function is called an immense number of times---potentially many thousands of times within a single main loop iteration, especially during local search. While a single fitness evaluation may not be the most complex operation, its sheer frequency of execution means that it dominates the total runtime of the algorithm, creating a critical computational bottleneck. Performing a full re-evaluation after every small modification would therefore be prohibitively slow. To address this, our methodology implements a partial fitness evaluation strategy, inspired by~\cite{janes2015partial}.
+
+The principle of this technique is applied when a new candidate solution, $\Pi'$, is generated by modifying a small subset of agents, $A_{mod} \subset A$, from a parent solution, $\Pi$. The fitness of $\Pi'$ is calculated by updating only the components affected by the agents in $A_{mod}$. This is achieved through two primary optimizations.
+
+First, the Sum-of-Costs is calculated partially. The costs for all unmodified agents ($a_i \notin A_{mod}$) are retrieved from a cache, while costs are only re-computed for the modified agents ($a_j \in A_{mod}$). The new total sum-of-costs is therefore:
+\begin{equation}
+    \text{SoC}(\Pi') = \sum_{a_i \in A \setminus A_{mod}} Cost(\pi_i) + \sum_{a_j \in A_{mod}} Cost(\pi'_j)
+\end{equation}
+where $\pi_i$ is the original path from the parent solution $\Pi$, and $\pi'_j$ is the new path in the modified solution $\Pi'$.
+
+Second, the Conflict Detection process is targeted. A full, naive scan would require checking every pair of agents at every time step up to the maximum plan length (the horizon, $H$), leading to a complexity of \textbf{$O(H \cdot k^2)$}, where $k$ is the total number of agents. To avoid this, our partial evaluation only considers pairs involving at least one agent from the modified set, $A_{mod}$. This reduces the complexity to approximately \textbf{$O(H \cdot |A_{mod}| \cdot k)$}. Given that the number of modified agents, $|A_{mod}|$, is typically very small (e.g., 1 or 2) during local search, this represents a substantial computational saving and is critical for the algorithm's efficiency.
+
+This partial evaluation mechanism is crucial for the overall performance of the proposed algorithm, as it allows for the rapid evaluation of the many small changes generated by its operators.
+
+\section{Supporting Mechanisms and Operators}
+\label{sec:supporting_mechanisms}
+While the Recombination operator is the core of our proposed methodology, its effectiveness depends on a robust suite of supporting mechanisms and operators. These components fulfill essential roles in the evolutionary process, including the generation of diverse initial solutions, the introduction of structural variation, the local refinement of promising individuals, and the enforcement of syntactic validity following genetic operations.
+
+This section presents a detailed overview of these foundational components. We begin by describing the dual-strategy approach employed for individual generation, which balances exploration and guided construction. Next, we introduce a set of specialized mutation operators designed to provide rich path-based variation. We then present the First Improvement Hill-Climber (FIHC), a local search procedure for incremental solution enhancement. Finally, we describe the two-stage path repair algorithm, which ensures the validity of every individual with respect to both graph topology and goal satisfaction.
+
+\subsection{Individual Generation}
+\label{sec:initial_generation}
+
+The proposed algorithm is incremental, operating by injecting newly created and refined individuals into the population pyramid. The process of generating a new individual is designed to produce a diverse range of plausible solutions by applying either a heuristic or a randomized path construction method on a per-agent basis.
+
+The first method, Heuristic Path Construction, applies a greedy, nearest-neighbor heuristic. The agent starts at its initial position and iteratively plans a shortest path to the closest unvisited goal from its current location, repeating until all its goals are included in the tour. This process is formalized in Algorithm~\ref{alg:heuristic_path}.
+
+\begin{algorithm}[h!]
+\caption{Heuristic Path Construction}
+\label{alg:heuristic_path}
+\begin{algorithmic}[1]
+\Require Robot $r$, Graph $g$
+\State \textit{path} $\gets$ [$r$.start]
+\State \textit{currentLoc} $\gets$ $r$.start
+\State \textit{remainingGoals} $\gets$ copy($r$.targets)
+\While{\textit{remainingGoals} is not empty}
+    \State \textit{nextGoal} $\gets$ findClosestGoal(\textit{remainingGoals}, \textit{currentLoc}, $g$)
+    \State \textit{segment} $\gets$ shortestPath(\textit{currentLoc}, \textit{nextGoal}, $g$)
+    \State \textit{path}.append(\textit{segment}[1:])
+    \State \textit{currentLoc} $\gets$ \textit{nextGoal}
+    \State \textit{remainingGoals}.remove(\textit{nextGoal})
+\EndWhile
+\State \Return{\textit{path}}
+\end{algorithmic}
+\end{algorithm}
+
+The second method, Randomized Waypoint Path Construction, builds a randomized tour to encourage broader exploration of the search space. It augments the agent’s required goal set with additional random waypoints from the graph, shuffles the resulting sequence, and generates a path by connecting the waypoints in order. This process is formalized in Algorithm~\ref{alg:random_path}.
+
+\begin{algorithm}[h!]
+\caption{Randomized Waypoint Path Construction}
+\label{alg:random_path}
+\begin{algorithmic}[1]
+\Require Robot $r$, Graph $g$
+\State \textit{waypoints} $\gets$ copy($r$.targets)
+\State \textit{numExtra} $\gets$ randomInteger(1, \texttt{len}(\textit{waypoints}))
+\State \textit{extraPoints} $\gets$ sampleRandomNodes($g$, \textit{numExtra}, exclude=$r$.targets $\cup$ \{$r$.start\})
+\State \textit{waypoints}.append(\textit{extraPoints})
+\State shuffle(\textit{waypoints})
+\State \textit{sequence} $\gets$ [$r$.start] + \textit{waypoints}
+\State \textit{fullPath} $\gets$ []
+\For{$i \gets 0$ to \texttt{len}(\textit{sequence}) - 2}
+    \State \textit{segment} $\gets$ shortestPath(\textit{sequence}[$i$], \textit{sequence}[$i+1$], $g$)
+    \State \textit{fullPath}.append(\textit{segment}[1:] if \textit{fullPath} else \textit{segment})
+\EndFor
+\State \Return{\textit{fullPath}}
+\end{algorithmic}
+\end{algorithm}
+
+After a path has been generated for every agent using this mixed-strategy approach, the complete individual undergoes a final path repair (see \ref{sec:repair}) step to ensure its topological validity before it is passed to the First Improvement Hill-Climber (FIHC) (see \ref{sec:fihc}) \cite{goldman2015} for local refinement.
+
+\subsection{Specialized Mutation Operators}
+\label{sec:mutation_operators}
+
+Mutation is a critical operator for maintaining diversity in the population and providing the mechanism for the First Improvement Hill-Climber (FIHC) to explore the local neighborhood of a solution. Instead of a single, generic operator, our methodology employs a suite of three distinct, path-based mutation operators. Each is designed to introduce a different type of structural variation into an agent's path, providing a rich set of moves for solution refinement. During mutation, one agent is randomly selected from the individual, and one of the operators is applied to its path. Two of these operators are novel contributions introduced in this work, while the third (Deletion Mutation) is adapted from the method proposed in \cite{yanes2022}.
+\begin{enumerate}
+    \item Rewire Mutation: This operator optimizes a sub-section of an agent’s path. For a given path $\tau_i = (v_0^i, \ldots, v_m^i)$, it selects two random indices $p$ and $q$ such that $1 \le p < q < m$. It then replaces the original sub-path between vertices $v_p^i$ and $v_q^i$ with the new shortest path computed between them in the graph using \textit{A*} algorithm. This operator is effective for reducing the Sum-of-Costs ($\text{SoC}(\Pi)$), but the new sub-path may omit intermediate goals.
+
+    \item Insert Mutation: This operator introduces a “wait” action to resolve temporal conflicts. It randomly selects a vertex $v_p^i$ at index $p$ in path $\tau_i$ and duplicates it in the sequence. Formally, a path segment $(v_{p-1}^i, v_p^i, v_{p+1}^i)$ becomes $(v_{p-1}^i, v_p^i, v_p^i, v_{p+1}^i)$. This modification increases the path length $|\tau_i|$ by one but is critical for finding feasible solutions by adjusting agent timing.
+
+    \item Delete Mutation: This operator attempts to shorten or restructure a path by removing an interior vertex. It selects an interior vertex $w=v_p^i$ from a segment $(u, w, v)$. If $w$ is not a required goal ($w \notin g(a_i)$), the operator attempts to re-route the path from the predecessor $u$ to the successor $v$ via a randomly selected neighbor of the deleted vertex, $w' \in N(w)$ \cite{yanes2022}. Figure  \ref{fig:delete_mutation} illustrates this structure. .
+\end{enumerate}
+
+
+Each operator is applied with equal probability during mutation, ensuring a balanced exploration of path modifications. The FIHC iteratively applies these operators to a solution until no further improvement in fitness is achieved, accepting the first mutation that reduces \( F(\Pi) \). Invalid mutations, such as those violating adjacency or goal coverage, are corrected using the path repair mechanism (Section~\ref{subsec:repair}).
+
+
+        
+        
+\begin{figure}[h!]
+    \centering
+    \begin{tikzpicture}[
+        scale=1.5,
+        % --- Define Styles ---
+        grid_node/.style={circle, draw=gray!30, fill=gray!40, minimum size=4mm},
+        path_node/.style={circle, draw=black, fill=cyan!50, minimum size=5mm, text=white, font=\bfseries},
+        grid_line/.style={draw, gray!30},
+        old_path/.style={draw=blue!60!black, thick, densely dotted},
+        new_path/.style={draw=green!60!black, thick, }
+    ]
+    
+    % --- Draw the background grid ---
+    \foreach \x in {0,1,...,5} {
+        \foreach \y in {0,1,...,2} {
+            \node[grid_node] at (\x, \y) {};
+        }
+    }
+    \foreach \x in {0,1,...,5} {
+        \foreach \y in {0,1,...,2} {
+            % Draw horizontal line to the right if not on the last column
+            \ifnum\x<5
+                \draw[grid_line] (\x,\y) -- (\x+1,\y);
+            \fi
+            % Draw vertical line up if not on the top row
+            \ifnum\y<2
+                \draw[grid_line] (\x,\y) -- (\x,\y+1);
+            \fi
+        }
+    }
+    
+    % --- 3. Draw all diagonal lines ---
+    \foreach \x in {0,1,...,5} {
+        \foreach \y in {0,1,...,2} {
+            % Draw diagonal up and to the right
+            \ifnum\x<5 \ifnum\y<2
+                \draw[grid_line] (\x,\y) -- (\x+1,\y+1);
+            \fi\fi
+            % Draw diagonal down and to the right
+            \ifnum\x<5 \ifnum\y>0
+                \draw[grid_line] (\x,\y) -- (\x+1,\y-1);
+            \fi\fi
+        }
+    }
+
+    % --- Define the nodes on the path with labels INSIDE them ---
+    \node[path_node] (start) at (0,2) {};
+    \node[path_node] (u) at (1,2) {$u$};
+    \node[path_node] (w) at (2,2) {$w$}; % The node to be deleted
+    \node[path_node] (v) at (3,2) {$v$};
+    \node[path_node] (end) at (4,2) {};
+    
+    % The neighbor node to reroute through
+    \node[path_node] (w_prime) at (2,1) {$w'$}; % Using math mode for the prime symbol
+    
+    % --- Draw the paths ---
+    % Original path segments
+    \draw[blue!60!black, thick] (start) -- (u);
+    \draw[blue!60!black, thick] (v) -- (end);
+
+    % The old, bypassed path segment (u -> w -> v)
+    \draw[old_path] (u) -- (w);
+    \draw[old_path] (w) -- (v);
+
+    % The new, rerouted path segment (u -> w' -> v)
+    \draw[new_path] (u) -- (w_prime);
+    \draw[new_path] (w_prime) -- (v);
+
+    
+    \end{tikzpicture}
+    \caption{Illustration of the delete mutation operator, where the path through node \textit{w} is rerouted via its neighbor, \textit{w'}.}\
+    \label{fig:delete_mutation}
+\end{figure}
+
+\subsection{First Improvement Hill-ClimberFIHC}
+\label{sec:fihc}
+
+To complement the global exploration of the evolutionary algorithm, our methodology incorporates a local search heuristic to perform rapid solution refinement. The specific method employed is a First Improvement Hill-Climber (FIHC) \cite{goldman2015}. This greedy and efficient heuristic iteratively explores the neighborhood of a given solution and immediately accepts the very first modification that yields an improvement in fitness.
+
+A critical aspect of our FIHC implementation is managing the computational cost of neighborhood exploration. For any given agent, the number of possible mutations (e.g., all pairs of vertices to rewire) can be vast. To exhaustively test all of them would be prohibitively slow. Therefore, instead of a full neighborhood search, the FIHC performs a probabilistic search with a limited number of trials for each mutation type. For example, when applying the Rewire Mutation, it only samples a small number of random pairs. This makes the local search computationally feasible while still effectively exploring the neighborhood for improvements.
+
+The FIHC process is formalized in Algorithm~\ref{alg:fihc}. The algorithm systematically cycles through each agent in a randomized order. For each agent, it attempts a small number of random mutations of each type. As soon as any trial produces a neighboring solution with a better fitness score, that new solution is accepted, and the entire search process restarts from that new, improved point. The hill-climbing terminates only when a full pass through all agents and all sampled mutations fails to find any further improvement.
+
+\begin{algorithm}[h!]
+\caption{First Improvement Hill-Climber (FIHC) with Trials}
+\label{alg:fihc}
+\begin{algorithmic}[1]
+\Require A candidate solution, $\Pi_{current}$; number of trials, \textit{trial}
+\State $\Pi_{best} \gets \Pi_{current}$
+\Loop \label{line:fihc_restart_loop} 
+    \State $improvementFound \gets \text{False}$
+    \State Let $A_{shuffled}$ be a randomly shuffled list of all agents.
+    \For{each agent $a_i$ in $A_{shuffled}$}
+        \State Let $M_{shuffled}$ be a randomly shuffled list of mutation types.
+        \For{each mutation type $m$ in $M_{shuffled}$}
+            \For{$s \gets 1$ to \textit{trial}} \Comment{Perform a fixed number of random trials}
+                \State $\Pi_{trial} \gets$ applyMutation($m$, $\Pi_{best}$, $a_i$)
+                \State $\Pi_{trial} \gets$ repairIndividual($\Pi_{trial}$)
+                \If{fitness($\Pi_{trial}$) $<$ fitness($\Pi_{best}$)}
+                    \State $\Pi_{best} \gets \Pi_{trial}$
+                    \State $improvementFound \gets \text{True}$
+                    \State \textbf{goto} \ref{line:fihc_restart_loop} \Comment{Restart search from new best solution}
+                \EndIf
+            \EndFor
+        \EndFor
+    \EndFor
+    \If{\textbf{not} $improvementFound$}
+        \State \textbf{break} \Comment{No improvement found in a full pass; local optimum reached}
+    \EndIf
+\EndLoop
+\State \Return $\Pi_{best}$
+\end{algorithmic}
+\end{algorithm}
+
+
+
+\subsection{Repair Algorithm}
+\label{subsec:repair}
+
+The application of genetic operators, such as crossover and mutation, introduce syntactic errors in path-based chromosomes, rendering them invalid. To ensure all solutions remain executable and valid throughout the evolutionary process, a dedicated Repair Algorithm is applied after any genetic operation that modifies an agent’s path. This deterministic, two-stage algorithm enforces both topological and goal visitation validity, guaranteeing feasible solutions while maintaining efficiency. The Repair Algorithm processes each agent’s path within an Individual, a solution encoding the paths of all agents. It operates in two sequential stages: (1) ensuring \textit{}{topological validity} to maintain a contiguous path on the graph, and (2) ensuring \ {goal visitation validity} to include all required goal vertices. 
+\begin{enumerate}
+       \item{Topological Validity}. For an agent’s path $\tau_i = (v_0, v_1, \ldots, v_m)$ on a graph $G$, the algorithm verifies that each consecutive pair $(v_j, v_{j+1})$ forms an edge in $G$ or represents a valid transition (e.g., revisiting the same vertex). If a discontinuity is detected (i.e., $(v_j, v_{j+1})$ is not an edge), the algorithm inserts the shortest path from $v_j$ to $v_{j+1}$, computed using the graph’s topology, to restore connectivity.
+        
+    \item{Goal Visitation Validity.} After ensuring topological integrity, the algorithm checks that the agent’s goal set $g(a_i)$ is fully contained in the path’s vertex set $V(\tau_i)$. For any missing goal vertex $v_g \in g(a_i)$, the algorithm appends the shortest path from the current path’s final vertex to $v_g$. This process repeats until all goals are included, ensuring the path satisfies the agent’s objectives.
+\end{enumerate}
+The algorithm’s operation is formalized in Algorithm~\ref{alg:path_repair}. It iterates over each agent, repairs its path for topological and goal constraints, and constructs a new, valid solution.
+\begin{algorithm}[h!]
+\caption{Repair Algorithm}
+\label{alg:path_repair}
+\begin{algorithmic}[1]
+\Require An individual $\Pi$, graph $G$, agent goals $g(a_i)$
+\Ensure A valid solution $\Pi_{repaired}$
+\State $\Pi_{repaired} \gets$ Empty solution
+\For{each agent $a_i$ in $\Pi$}
+    \State $\tau_i \gets \Pi[a_i]$ 
+    \State $\tau_{new} \gets [\tau_i[0]]$
+    \For{each vertex $v$ in $\tau_i[1:]$} \Comment{Stage 1: Ensure Topological Validity}
+        \State $u \gets \tau_{new}[-1]$ 
+        \If{$(u, v)$ is an edge in $G$ or $u = v$}
+            \State $\tau_{new}$.append($v$)
+        \Else
+            \State $\sigma \gets$ Shortest path from $u$ to $v$ in $G$
+            \State $\tau_{new}$.append($\sigma[1:]$) 
+        \EndIf
+    \EndFor
+    \For{each goal $v_g$ in $g(a_i)$}  \Comment{Stage 2: Ensure Goal Visitation}
+        \If{$v_g$ not in $\tau_{new}$}
+            \State $\sigma \gets$ Shortest path from $\tau_{new}[-1]$ to $v_g$ in $G$
+            \State $\tau_{new}$.append($\sigma[1:]$) 
+        \EndIf
+    \EndFor
+    \State $\Pi_{repaired}[a_i] \gets \tau_{new}$
+\EndFor
+\State \Return $\Pi_{repaired}$
+\end{algorithmic}
+\end{algorithm}
+
+
+\section{The Core Contribution}
+\label{sec:core_novelty}
+The central contribution of this thesis is a novel, domain-specific procedure for performing recombination within the Parameter-less Population Pyramid (P3) evolutionary framework. This procedure, termed the \textbf{Conflict-Hotspot Hybrid Mixing (CHHM)} operator, serves as the intelligent core of the framework’s standard Optimal Mixing (OM) component~\cite{dushatskiy2021pgomea, goldman2015}. CHHM leverages a linkage tree constructed from a conflict-driven Dependency Structure Matrix (DSM) to capture inter-agent dependencies that arise due to spatial-temporal conflicts. This linkage model is then used to guide a two-stage hybrid mixing strategy that simultaneously preserves coordinated agent behaviors and actively resolves conflicts. 
+
+We begin by introducing the construction of the linkage tree, followed by a detailed explanation of the CHHM operator.
+
+\subsection{Linkage Tree}
+\label{sec:conflict_linkage}
+Linkage learning is a powerful paradigm for solving complex combinatorial problems~\cite{hsu2015dsmgaii, thierens2011ltga}. However, applying classical Dependency Structure Matrix (DSM)-based linkage learning from information theory \ref{hsu2015dsmgaii} to path-level representations in Multi-Goal Multi-Agent Path Finding (MG-MAPF) is computationally infeasible. In MG-MAPF, each agent’s chromosome encodes a complete spatio-temporal path. With \( k \) agents and an average path length \( L \), the total number of decision variables becomes \( N = k \cdot L \). Consequently, a traditional DSM constructed at the path-vertex level would have a space complexity of \( O(N^2) = O((kL)^2) \), which is prohibitively large for practical problem sizes.
+
+To overcome this limitation, we introduce a conflict-based approach to building the DSM that models dependencies at the agent level. The core assumption is that inter-agent dependencies in MG-MAPF primarily arise from direct conflicts—specifically, vertex and swap conflicts—over shared spatial-temporal resources. By quantifying these interactions, the resulting DSM is reduced to a \( k \times k \) matrix, capturing only agent-to-agent relationships.
+
+Each entry \( D(a_i, a_j) \) in this symmetric matrix reflects the dissimilarity between agents \( a_i \) and \( a_j \), computed from the frequency of their conflicts across a population of \( m \) candidate solutions. These conflicts are identified using the Conflict Detection Algorithm (Section~\ref{sec:conflict_detection}, Algorithm~\ref{alg:conflict_detection}). For each agent pair, we calculate the normalized conflict frequency, then apply an entropy-based transformation to obtain a dissimilarity score.
+
+Formally, the conflict probability is defined as:
+\begin{equation}
+    p_{ij} = \frac{c_{ij}}{m},
+\end{equation}
+where \( c_{ij} \in \{0, 1, \dots, m\} \) is the number of solutions in which agents \( a_i \) and \( a_j \) are in conflict. To prevent numerical instability, we define a small constant \( \epsilon = 10^{-12} \). The entropy of this conflict distribution is computed as:
+\begin{equation}
+    H(a_i, a_j) = \begin{cases}
+        0 & \text{if } p_{ij} < \epsilon \text{ or } p_{ij} > 1 - \epsilon, \\
+        -p_{ij} \log_2 p_{ij} - (1 - p_{ij}) \log_2 (1 - p_{ij}) & \text{otherwise}.
+    \end{cases}
+\end{equation}
+The maximum entropy for each agent \( a_i \) is defined as:
+\begin{equation}
+    H_{\max,i} = \max_{j \neq i} H(a_i, a_j).
+\end{equation}
+The normalized dissimilarity between agents is then:
+\begin{equation}
+    D(a_i, a_j) = D(a_j, a_i) = \begin{cases}
+        1 & \text{if } \max(H_{\max,i}, H_{\max,j}) < \epsilon, \\
+        1 - \frac{H(a_i, a_j)}{\max(H_{\max,i}, H_{\max,j})} & \text{otherwise}.
+    \end{cases}
+\end{equation}
+
+This DSM provides a compact representation of the problem structure at the agent level and is subsequently used to build the linkage tree, as described earlier in Section~\ref{subsubsec:linkage_tree}.
+
+\subsection{The Conflict-Hotspot Hybrid Mixing (CHHM)}
+\label{sec:chhm_procedure}
+
+Optimal Mixing (OM) is a principled recombination method first introduced in the Linkage Tree Genetic Algorithm (LTGA)~\cite{thierens2011ltga}, and later generalized in the Parameter-less Population Pyramid (P3) framework~\cite{goldman2015, dushatskiy2021pgomea}. It incrementally builds offspring by copying a \emph{receiver} solution and selectively injecting partial components from a \emph{donor}, using a linkage model to determine the granularity and scope of modification. A proposed change is accepted only if it preserves or improves solution fitness, enabling the algorithm to maintain and refine promising building blocks. 
+
+The Conflict-Hotspot Hybrid Mixing (CHHM) operator developed in this thesis is a domain-specific realization of OM tailored for Multi-Goal Multi-Agent Path Finding (MG-MAPF). It achieves this through the integration of linkage tree described in \ref{sec:conflict_linkage} and a two-stage hybrid recombination process. CHHM then traverses this tree bottom-up, progressively applying its recombination strategy to increasingly larger clusters of interdependent agents.For each agent cluster \( C \) encountered in the traversal, CHHM applies a two-phase recombination strategy:
+
+\begin{algorithm}[h]
+\caption{IdentifyHotspots}
+\label{alg:get_hotspots}
+\begin{algorithmic}[1]
+\Require Solution \( \Pi \), Cluster \( C \)
+\State Initialize empty sets \( H[a] \) for all \( a \in C \)
+\For{each conflict \( (t, a_i, a_j) \in \textsc{FindConflicts}(\Pi) \)}
+    \If{\( a_i \in C \)} \State Add \( t \) to \( H[a_i] \) \EndIf
+    \If{\( a_j \in C \)} \State Add \( t \) to \( H[a_j] \) \EndIf
+\EndFor
+\State \Return \( H \)
+\end{algorithmic}
+\end{algorithm}
+
+In the first phase, CHHM attempts a wholesale replacement of the entire planned paths for all agents in the cluster \( C \) by substituting them from the donor solution into the current child. The resulting trial solution is evaluated, and the substitution is accepted if and only if it yields strictly better fitness. This promotes the transfer of well-coordinated multi-agent behaviors that are known to be effective in the donor. Regardless of the outcome, the opposite parent (either the donor or receiver) is retained for use in the second phase of the process. Process is illustrated in Fig. \ref{fig:stageA_path_substitution}     
+
+{\captionsetup{font=footnotesize}
+\begin{figure}[h!]
+    \centering
+    \usetikzlibrary{decorations.pathreplacing}
+    \tikzset{
+        block/.style={rectangle, draw=black, minimum height=0.8cm, minimum width=0.8cm, font=\small,  inner sep=2pt},
+        donor/.style={draw, thick, fill=cyan!70, text=white},
+        mov/.style     = {-{Stealth[length=2.2mm,width=1.6mm]}, very thick},
+        receiver/.style={draw, thick, fill=orange!30, text=black},
+        label_brace/.style={decoration={brace, amplitude=6pt}, decorate, thick},
+    }
+
+    \begin{tikzpicture}[xscale=1]
+
+        % Donor row
+        \node[block, donor] at (1,0) (d1) {$a$};
+        \node[block, donor] at (2,0) (d2) {$b$};
+        \node[block, donor] at (3,0) (d3) {$c$};
+
+        \node[block, donor] at (5,0) (d4) {$d$};
+        \node[block, donor] at (6,0) (d5) {$e$};
+        \node[block, donor] at (7,0) (d6) {$f$};
+
+        \node[block, donor] at (9,0) (d7) {$g$};
+        \node[block, donor] at (10,0) (d8) {$h$};
+        \node[block, donor] at (11,0) (d9) {$i$};
+
+        % Receiver before
+        \node[block, receiver] at (1,-1.5) (r1) {$j$};
+        \node[block, receiver] at (2,-1.5) (r2) {$k$};
+        \node[block, receiver] at (3,-1.5) (r3) {$l$};
+
+        \node[block, receiver] at (5,-1.5) (r4) {$m$};
+        \node[block, receiver] at (6,-1.5) (r5) {$n$};
+        \node[block, receiver] at (7,-1.5) (r6) {$o$};
+
+        \node[block, receiver] at (9,-1.5) (r7) {$p$};
+        \node[block, receiver] at (10,-1.5) (r8) {$q$};
+        \node[block, receiver] at (11,-1.5) (r9) {$r$};
+
+
+        % Receiver after
+        \node[block, donor] at (1,-3) (c1) {$a$};
+        \node[block, donor] at (2,-3) (c2) {$b$};
+        \node[block, donor] at (3,-3) (c3) {$c$};
+
+        \node[block, receiver] at (5,-3) (c4) {$m$};
+        \node[block, receiver] at (6,-3) (c5) {$n$};
+        \node[block, receiver] at (7,-3) (c6) {$o$};
+
+        \node[block, donor] at (9,-3) (c8) {$g$};
+        \node[block, donor] at (10,-3) (c9) {$h$};
+        \node[block, donor] at (11,-3) (c10) {$i$};
+
+        % Labels
+        \node at (-1,0) {\textbf{Donor}};
+        \node at (-1,-1.5) {\textbf{Receiver Before}};
+        \node at (-1,-3) {\textbf{Receiver After}};
+
+        % Braces for agent segments
+        \draw [label_brace] (d1.north west) -- (d3.north east) node[midway, above=6pt] {Agent 1};
+        \draw [label_brace] (d4.north west) -- (d6.north east) node[midway, above=6pt] {Agent 2};
+        \draw [label_brace] (d7.north west) -- (d9.north east) node[midway, above=6pt] {Agent 3};
+
+        % Arrows for transfer (Agent 1 and 3)
+        \foreach \i in {1,2,3} {
+            \draw[mov] (d\i.south) -- (r\i.north);
+        }
+        \foreach \i/\j in {7/8, 8/9, 9/10} {
+            \draw[mov] (d\i.south) -- (r\i.north);
+        }
+
+        
+    \end{tikzpicture}
+\caption{Illustration of Stage~A of CHHM: Full-path substitution for Cluster (Agent~1, Agent~3) identified in the linkage tree. Entire paths of clustered agents are copied from the donor to the receiver, while non-clustered agents (e.g., Agent~2) retain their original paths.}
+
+\label{fig:stageA_path_substitution}
+\end{figure}
+}
+
+The second phase focuses on fixing specific conflicts in the child solution. First, CHHM identifies \emph{conflict hotspots}---these are timesteps when agents in the current cluster \( C \) are involved in conflicts. These hotspots are detected using a conflict analysis procedure (see Algorithm~\ref{alg:get_hotspots}).To address the conflicts, CHHM constructs short \emph{temporal windows} around each hotspot. A temporal window is a small time interval (typically \( [t{-}1, t{+}1] \)) that captures the moments just before and after the conflict. If multiple windows overlap, they are merged to avoid redundant edits. The full process for generating and organizing these windows is shown in Algorithm~\ref{alg:make_windows}. Finally, for each agent in the cluster, CHHM attempts to fix conflicts by replacing the agent's path segment within each window with the corresponding segment from the other parent. If the resulting child solution is valid and does not decrease in fitness, the modification is accepted. Process is illustraded in Fig. \ref{fig:stageB_local_repair}
+
+{\captionsetup{font=footnotesize}
+\begin{figure}[h!]
+    \centering
+    \usetikzlibrary{decorations.pathreplacing}
+    \tikzset{
+        block/.style={rectangle, draw=black, minimum height=0.8cm, minimum width=0.8cm, font=\small,  inner sep=2pt},
+        donor/.style={draw, thick, fill=cyan!70, text=white},
+        mov/.style     = {-{Stealth[length=2.2mm,width=1.6mm]}, very thick},
+        receiver/.style={draw, thick, fill=orange!30, text=black},
+        hotspot/.style={draw, thick, fill=red!30, text=black},
+        label_brace/.style={decoration={brace, amplitude=6pt}, decorate, thick},
+    }
+
+    \begin{tikzpicture}[xscale=1]
+
+        % Donor row
+        \node[block, donor] at (1,0) (d1) {$a$};
+        \node[block, donor] at (2,0) (d2) {$b$};
+        \node[block, donor] at (3,0) (d3) {$c$};
+
+        \node[block, donor] at (5,0) (d4) {$d$};
+        \node[block, donor] at (6,0) (d5) {$e$};
+        \node[block, donor] at (7,0) (d6) {$f$};
+
+        \node[block, donor] at (9,0) (d7) {$g$};
+        \node[block, donor] at (10,0) (d8) {$h$};
+        \node[block, donor] at (11,0) (d9) {$i$};
+
+        % Receiver before
+        \node[block, receiver] at (1,-1.5) (r1) {$j$};
+        \node[block, hotspot] at (2,-1.5) (r2) {$k$};
+        \node[block, hotspot] at (3,-1.5) (r3) {$l$};
+
+        \node[block, receiver] at (5,-1.5) (r4) {$m$};
+        \node[block, receiver] at (6,-1.5) (r5) {$n$};
+        \node[block, receiver] at (7,-1.5) (r6) {$o$};
+
+        \node[block, receiver] at (9,-1.5) (r7) {$p$};
+        \node[block, receiver] at (10,-1.5) (r8) {$q$};
+        \node[block, hotspot] at (11,-1.5) (r9) {$r$};
+
+
+        % Receiver after
+        \node[block, receiver] at (1,-3) (c1) {$j$};
+        \node[block, donor] at (2,-3) (c2) {$b$};
+        \node[block, donor] at (3,-3) (c3) {$c$};
+
+        \node[block, receiver] at (5,-3) (c4) {$m$};
+        \node[block, receiver] at (6,-3) (c5) {$n$};
+        \node[block, receiver] at (7,-3) (c6) {$o$};
+
+        \node[block, receiver] at (9,-3) (c8) {$p$};
+        \node[block, receiver] at (10,-3) (c9) {$q$};
+        \node[block, donor] at (11,-3) (c10) {$i$};
+
+        % Labels
+        \node at (-1,0) {\textbf{Donor}};
+        \node at (-1,-1.5) {\textbf{Receiver Before}};
+        \node at (-1,-3) {\textbf{Receiver After}};
+
+        % Braces for agent segments
+        \draw [label_brace] (d1.north west) -- (d3.north east) node[midway, above=6pt] {Agent 1};
+        \draw [label_brace] (d4.north west) -- (d6.north east) node[midway, above=6pt] {Agent 2};
+        \draw [label_brace] (d7.north west) -- (d9.north east) node[midway, above=6pt] {Agent 3};
+
+        % Arrows for transfer (Agent 1 and 3)
+        \foreach \i in {2,3} {
+            \draw[mov] (d\i.south) -- (r\i.north);
+        }
+        \foreach \i/\j in {9/10} {
+            \draw[mov] (d\i.south) -- (r\i.north);
+        }
+
+        
+    \end{tikzpicture}
+\caption{Stage B of CHHM: Local path repair for Cluster (Agent 1, Agent 3) by replacing hotspot segments (colored with red) in the \emph{receiver} with corresponding genes from the \emph{donor}.}
+\label{fig:stageB_local_repair}
+\end{figure}
+}
+
+\begin{algorithm}[h]
+\caption{GenerateConflictWindows}
+\label{alg:make_windows}
+\begin{algorithmic}[1]
+\Require Hotspot map \( H \)
+\For{each agent \( a \in H \)}
+    \State Create small window \( [t{-}1, t{+}1] \) for each \( t \in H[a] \)
+    \State Merge overlapping intervals
+    \State Sort windows for \( a \) by length
+    \State \( W[a] \gets \) merged, sorted list
+\EndFor
+\State \Return \( W \)
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[h]
+\caption{Conflict-Hotspot Hybrid Mixing (CHHM)}
+\label{alg:chhm_operator}
+\begin{algorithmic}[1]
+\Require Receiver \( \Pi_{\text{recv}} \), Donor \( \Pi_{\text{donor}} \), Population \( \mathcal{P} \)
+\State \( \Pi_{\text{child}} \gets \Pi_{\text{recv}} \), \( f_{\text{child}} \gets F(\Pi_{\text{child}}) \)
+\State Build DSM from \( \mathcal{P} \), then build linkage tree \( \mathcal{L} \)
+\For{each agent cluster \( C \in \mathcal{L} \)}
+    \State Try full-path replacement from donor for all \( a \in C \)
+    \State Accept if improves fitness; set opposing source accordingly
+    \State Detect hotspots: \( H \gets \textsc{IdentifyHotspots}(\Pi_{\text{child}}, C) \)
+    \State Generate windows: \( W \gets \textsc{GenerateConflictWindows}(H) \)
+    \For{each \( a \in C \), and window \( [t_s, t_e] \in W[a] \)}
+        \State Swap path segment \( [t_s{:}t_e] \) from opposing source
+        \State Repair and evaluate; accept if not worse
+    \EndFor
+\EndFor
+\State \Return \( \Pi_{\text{child}} \)
+\end{algorithmic}
+\end{algorithm}
+
+This two-phase structure allows CHHM to simultaneously preserve coordinated agent behavior and eliminate local conflicts. By coupling coarse-grained coordinated substitution with fine-grained conflict-aware splicing, CHHM enables fitness-preserving, structure-aware recombination. This strategy is particularly well-suited for MG-MAPF, where high-quality solutions depend both on global agent coordination and precise conflict resolution. The complete procedure is presented in Algorithm~\ref{alg:chhm_operator}.
+
+
+
+
+
+
+\section{Conclusion}
+\label{sec:conclusion_methodology}
+
+This chapter introduced the complete methodological framework developed to solve the Multi-Goal Multi-Agent Path Finding (MG-MAPF) problem using a tailored evolutionary algorithm. The solution is grounded in the Parameter-less Population Pyramid (P3) framework and extended with domain-specific components to address the unique challenges of MG-MAPF, including conflict avoidance, goal coverage, and scalability.
+
+We began by describing the overall architecture of the algorithm, including the main evolutionary cycle and its practical stop criteria. The chapter then detailed the solution encoding scheme—a variable-length, path-based chromosome—and a fitness function combining sum-of-costs and conflict penalties to balance solution efficiency and feasibility. To reduce computational overhead, a partial fitness evaluation strategy was introduced, enabling rapid fitness estimation during local search.
+
+The core set of supporting mechanisms was presented next. This included a dual-strategy individual generation procedure, three specialized mutation operators designed for path restructuring and conflict mitigation, a First Improvement Hill-Climber (FIHC) for local optimization, and a robust two-stage repair algorithm to ensure path validity.
+
+The final and central contribution of the chapter was the Conflict-Hotspot Hybrid Mixing (CHHM) operator. This novel recombination strategy operates in two stages: it first attempts coordinated path substitution for agent clusters defined by a conflict-driven linkage tree, and then applies fine-grained segment-level corrections at detected conflict hotspots. By integrating structural awareness into the mixing process, CHHM enables the evolutionary algorithm to preserve useful substructures while actively resolving conflicts.
+
+Together, these components form a cohesive, efficient, and domain-adapted evolutionary approach to solving MG-MAPF problems. The next chapter will empirically evaluate this methodology across diverse scenarios, demonstrating its performance, scalability, and robustness.

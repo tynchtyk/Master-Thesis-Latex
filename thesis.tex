@@ -1,0 +1,114 @@
+% !TEX encoding = UTF-8 Unicode 
+%
+% Use:
+% magister / inzynier - for master thesis or engineering thesis
+% druk / archiwum - for print version or archive version
+% en - to translate template into english
+% examples:
+%\documentclass[inzynier,druk,en] - master thesis, print version, english
+%\documentclass[magister,druk,en]{dyplom}
+%\documentclass[magister,druk]{dyplom}
+
+\documentclass[magister,druk,en]{dyplom}
+\usepackage{titlesec}
+\titleformat{\chapter}[display]
+  {\bfseries\fontsize{14}{16}\selectfont}
+  {\chaptertitlename\ \thechapter}{1em}{}
+
+\titleformat{\section}
+  {\bfseries\fontsize{13}{15}\selectfont}
+  {\thesection}{1em}{}
+
+\titleformat{\subsection}
+  {\normalfont\fontsize{12}{14}\selectfont}
+  {\thesubsection}{1em}{}
+\usepackage[utf8]{inputenc}
+
+\titleformat{\subsubsection}
+  {\normalfont\fontsize{11}{13}\selectfont}
+  {\thesubsubsection}{1em}{}
+
+
+
+
+
+\usepackage{tikz}
+\usepackage{xcolor}
+\usepackage{caption}
+\usetikzlibrary{decorations.pathreplacing, positioning}
+\usepackage{graphicx}
+\usepackage{times}
+\usepackage{setspace}
+\usepackage{amsmath}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{hyperref}
+\usepackage{float}
+\usepackage{tikz}
+\usepackage{nameref}
+
+\usepackage[utf8]{inputenc}
+\usepackage{hyperref}
+\usepackage{tikz}
+\usepackage{subcaption}
+\usetikzlibrary{shapes.geometric, arrows.meta} % Needed for pentagons and nice arrows
+
+% Maximum section's depth.
+\setcounter{secnumdepth}{4}
+
+% Listings settings
+\setminted{breaklines, 
+frame=lines,           
+framesep=3mm,          
+baselinestretch=1.1,   
+fontsize=\small,       
+% linenos              % line numbering
+}
+
+\usepackage{lipsum}
+
+% \faculty{Faculty of \dots}                   % Uncomment if applicable
+\fieldofstudy{IST}                          
+\author{Tynchtykbek Kaldybaev}
+\title{Evolutionary Algorithms for optimization of the Multi-agent Path Planning Problem}
+\supervisor{Michał Przewoźniczek, Ph.D., D.Sc.}
+% \consultant{Consultant's name}               % Uncomment if applicable
+% \specialisation{AAA}                         % Uncomment if applicable
+\keywords{multi-agent path planning, evolutionary methods, linkage learning, parameter-less population pyramid, real-world
+optimization}	% 3-5 keywords  
+
+\begin{document}
+
+\maketitle
+
+\input{abstract}
+
+\tableofcontents
+
+\input{introduction}
+
+\input{chapter1}
+
+\input{chapter2}
+
+\input{chapter3}
+
+\input{summary}
+
+% Bibliography
+\bibliographystyle{dyplom}
+\bibliography{bibliography}
+
+% Lists of figures, listings, tables
+\listoffigures
+\listoflistings
+\listoftables
+
+% Appendices - comment out if not applicable
+\appendixpage
+\appendix
+\input{appendix1}
+
+\end{document}

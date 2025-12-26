@@ -1,0 +1,374 @@
+
+
+
+
+\chapter{Literature Review}
+\label{chap:literature_review}
+
+\section{Introduction}
+As established in the preceding chapter, solving the Multi-Goal Multi-Agent Path Finding (MG-MAPF) problem is a critical challenge in modern robotics, particularly for warehouse automation \cite{surynek2021}. The problem's NP-hard nature, combined with the dual complexity of goal sequencing and conflict-free pathfinding, demands a sophisticated approach that builds upon a thorough understanding of existing research \cite{applegate2011, yu2013}. To properly situate the contributions of this thesis, this chapter presents theoretical foundations and comprehensive review of the relevant literature. Here’s how this chapter is organized: Section 1.1 introduces essential concepts and terms for the Multi-Agent Path Finding (MAPF) problem, contrasting the classical formulation with the MG-MAPF variant central to this work. Section 1.2 reviews search-based solvers for MAPF and MG-MAPF, to establish their performance limitations. Section 1.3 discusses Evolutionary Algorithms (EAs) as a metaheuristic alternative, outlining their principles, applications to optimization, and specific applications to solving MAPF problems. Section 1.4 examines advanced evolutionary concepts relevant to the proposed method, including linkage learning for modeling problem dependencies and the Parameter-less Population Pyramid (P3) framework. Finally, Section 1.5 summarizes the findings of this literature review to precisely define the identified research gap: the lack of systematic applications of modern Evolutionary Algorithms to the MG-MAPF problem. This conclusion serves as a direct transition to the proposed methodology presented in the subsequent chapters.
+
+
+\section{Formal Problem Definition}
+\label{sec:influence}
+This section will formally define the problem space, ensuring all subsequent discussions are grounded in precise terminology.
+
+\subsection{Classical Multi-Agent Path Finding (MAPF)}
+
+The classical Multi-Agent Path Finding (MAPF) problem is a foundational formulation for coordinating multiple agents in shared environments. Formally, MAPF is defined by a tuple $(G, s, t)$, where $G = (V, E)$ is an undirected graph with vertex set $V$ representing navigable and non-navigable locations. The function $s: \{1, \ldots, k\} \to V$ maps each of the $k$ agents to a unique starting vertex, and $t: \{1, \ldots, k\} \to V$ specifies their respective goal vertices~\cite{stern2019}. Time is discretized, and at each time step, agents can either \textit{move} to an adjacent vertex or \textit{wait} in place. Movements into obstacle vertices are prohibited.
+
+This thesis adopts the \textit{disappear-at-target} convention, under which agents are removed from the environment upon reaching their final destination~\cite{stern2019}. This simplifies the system state and avoids unnecessary conflicts beyond an agent's goal arrival. 
+
+A plan for agent $i$, denoted $\pi_i$, is a time-ordered sequence of actions that transitions it from $s(i)$ to $t(i)$. A complete solution is then a set of such plans $\pi = \{\pi_1, \ldots, \pi_k\}$~\cite{stern2019}. The quality of a solution is commonly assessed using objective functions such as:
+
+\begin{enumerate}
+    \item {Makespan:} The time at which the last agent reaches its destination, defined as $\max_{1 \leq i \leq k} |\pi_i|$.
+    \item {Sum-of-Costs (SoC):} The total time steps taken by all agents, $\sum_{i=1}^{k} |\pi_i|$. This thesis focuses primarily on this metric, as it better reflects overall system efficiency in high-throughput scenarios.
+\end{enumerate}
+
+To be valid, a MAPF solution must be free from conflicts. Standard conflict types include:
+\begin{enumerate}
+    \item {Vertex conflict:} Two agents occupy the same vertex at the same time step.
+    \item {Edge conflict:} Two agents traverse the same edge in the same direction simultaneously.
+    \item {Swapping conflict:} Two agents exchange positions across an edge in opposite directions within one time step.
+    \item {Following conflict:} An agent enters a vertex that was just vacated by another agent.
+    \item {Cycle conflict:} A group of agents rotates through a cycle simultaneously.
+\end{enumerate}
+
+
+Figure~\ref{fig:conflicts} illustrates the different types of conflicts .
+
+
+\begin{figure}[h!]
+\centering
+\tikzset{
+  goal/.style   = {circle, draw, thick, fill=cyan!70, text=white, font=\bfseries, minimum size=7mm},
+   agent/.style = {circle, draw, thick, fill=gray!15, minimum size=0.2mm},
+  mov/.style     = {-{Stealth[length=2.2mm,width=1.6mm]}, very thick},
+  g1/.style      = {goal, draw=green!60!black, fill=green!35},
+  g2/.style      = {goal, draw=orange!75!black, fill=orange!40},
+  g3/.style      = {goal, draw=yellow!80!black, fill=yellow!45},
+  pane/.style    = {scale=.9}
+}
+
+%-------------------------------------------------------------
+% (a) Vertex conflict
+%-------------------------------------------------------------
+\begin{subfigure}[b]{0.19\textwidth}
+\centering
+\begin{tikzpicture}[pane]
+  \node[goal] (A) at (0,0.8) {A};
+  \node[goal] (C) at (1.8,0)   {C};
+  \node[goal] (B) at (0,-0.8)   {B};
+  \path
+    (A) edge (C)
+    (B) edge (C);
+  \node[agent]    (A1) at (0.3,1.8) {1};
+  \node[agent]    (A2) at (0.3,-1.8) {2};
+  \draw[mov,green!60!black] (A1) -- (C);
+  \draw[mov,red]            (A2) -- (C);
+\end{tikzpicture}
+\caption{Vertex conflict}
+\end{subfigure}
+%-------------------------------------------------------------
+% (b) Edge conflict
+%-------------------------------------------------------------
+\begin{subfigure}[b]{0.19\textwidth}
+\centering
+\begin{tikzpicture}[pane]
+  \node[goal] (A) at (0,2) {A};
+  \node[goal] (B) at (2,2) {B};
+  \path
+    (A) edge (B);
+  \node[agent]    (A1) at (0,3) {1};
+  \node[agent]    (A2) at (0,1) {2};
+% --- MODIFIED LINES ---
+    % Draws a horizontal line from agent 1 to the x-coordinate of goal B
+    \draw[mov, green!60!black] (A1) -- (A1 -| B);
+    
+    % Draws a horizontal line from agent 2 to the x-coordinate of goal A
+    \draw[mov, red] (A2) -- (A2 -| B);
+\end{tikzpicture}
+\caption{Edge}
+\end{subfigure}
+%-------------------------------------------------------------
+% (c) Following conflict
+%-------------------------------------------------------------
+\begin{subfigure}[b]{0.25\textwidth}
+\centering
+\begin{tikzpicture}[pane]
+  \node[goal] (A) at (0,1) {A};
+  \node[goal] (B) at (1.5,1) {B};
+  \node[goal] (C) at (3,1) {C};
+  \path
+    (A) edge (B)
+    (B) edge (C);
+  \node[agent] (A1) at (0,2) {1};
+  \node[agent] (A2) at (1.5,0) {2};
+  \draw[mov, green!60!black] (A1) -- (A1 -| B);
+  \draw[mov, red] (A2) -- (A2 -| C);
+\end{tikzpicture}
+\caption{Following}
+\end{subfigure}
+%-------------------------------------------------------------
+% (d) Cycle conflict
+%-------------------------------------------------------------
+\begin{subfigure}[b]{0.19\textwidth}
+\centering
+\begin{tikzpicture}[pane]
+  \node[goal] (A) at (0,2) {A};
+  \node[goal] (B) at (0,0)   {B};
+  \node[goal] (C) at (2,1) {C};
+  \path
+    (A) edge (B)
+    (B) edge (C)
+    (C) edge (A);
+  \node[agent] (A1) at (0.3,3) {1};
+  \node[agent] (A2) at (-1,0) {2};
+  \node[agent] (A3) at (2,0) {3};
+
+  \draw[mov,green!80!black] (A1) -- (C);
+  \draw[mov,red!80!black] (A2) -- (A2 |- A);
+  \draw[mov,yellow!80!black] (A3) -- (B);
+\end{tikzpicture}
+\caption{Cycle}
+\end{subfigure}
+%-------------------------------------------------------------
+% (e) Swapping conflict
+%-------------------------------------------------------------
+%-------------------------------------------------------------
+\begin{subfigure}[b]{0.19\textwidth}
+\centering
+\begin{tikzpicture}[pane]
+  \node[goal] (A) at (0,2) {A};
+  \node[goal] (B) at (2,2) {B};
+  \path
+    (A) edge (B);
+  \node[agent]    (A1) at (0,3) {1};
+  \node[agent]    (A2) at (2,1) {2};
+% --- MODIFIED LINES ---
+    % Draws a horizontal line from agent 1 to the x-coordinate of goal B
+    \draw[mov, green!60!black] (A1) -- (A1 -| B);
+    
+    % Draws a horizontal line from agent 2 to the x-coordinate of goal A
+    \draw[mov, red] (A2) -- (A2 -| A);
+\end{tikzpicture}
+\caption{Swapping}
+\end{subfigure}
+
+\smallskip
+\caption{Canonical conflict types in multi-agent path finding. \cite{stern2019}}
+\label{fig:conflicts}
+\end{figure}
+
+
+
+
+A key distinction of the methodology in this thesis is how these conflicts are handled. While most MAPF solvers treat conflicts as hard constraints that must be entirely eliminated for a solution to be valid~\cite{stern2019}, our approach reframes them as soft constraints. This thesis focuses specifically on vertex and swapping conflicts, incorporating them into the optimization objective via penalty functions. The goal is therefore not just to find a path, but to find a path that intelligently minimizes both the sum-of-costs and the number and severity of conflicts.
+
+\subsection{ Multi-Goal Multi-Agent Path Finding (MG-MAPF)}
+\label{sec:mgmapf}
+
+While classical MAPF assumes that each agent is assigned a single destination, this simplification often falls short in real-world applications, particularly in domains such as logistics, service robotics, and smart factories. The Multi-Goal Multi-Agent Path Finding (MG-MAPF) problem generalizes the classical framework to accommodate scenarios where agents are tasked with visiting multiple distinct goals during a single episode.
+
+Formally, an MG-MAPF instance is defined by a 4-tuple $\Theta = (G, A, s_0, g)$, where $G = (V, E)$ is the undirected environment graph, $A = \{a_1, \ldots, a_k\}$ is the set of agents, $s_0: A \to V$ specifies their initial positions, and $g: A \to 2^V$ assigns a set of goal vertices to each agent. Each agent $a_i$ is required to visit \textit{all} locations in $g(a_i)$, in any order~\cite{surynek2016hardness, surynek2021}.
+
+This generalization introduces a dual-layered optimization challenge:
+\begin{enumerate}
+    \item {Goal sequencing:} For each agent, determine the order in which its assigned goals should be visited. This task resembles the classical Hamiltonian Path or TSP variant, both known to be NP-hard even in the single-agent case~\cite{rahman2005}.
+    \item {Path coordination:} Simultaneously plan conflict-free paths for all agents, accounting for the complex spatiotemporal dependencies between them.
+\end{enumerate}
+
+
+The first common objective is the Makespan, which measures the total time required for all agents to complete their respective goal sets. It is defined as the length of the solution sequence:
+\begin{equation}
+    \mathrm{Makespan}(\pi) = \max_{1 \leq i \leq k} |\pi_i|
+    \label{eq:makespan}
+\end{equation}
+
+The second primary objective, and the one central to this thesis, is the Sum-of-Costs (SoC). It represents the cumulative travel time across all agents and is defined as the sum of individual agent costs:
+\begin{equation}
+    SoC(S) = \sum_{i=1}^{k} Cost(a_i)
+    \label{eq:soc_main}
+\end{equation}
+where the individual cost for an agent, $Cost(a_i)$, is formally the time step at which it visits its final required goal:
+\begin{equation}
+    Cost(a_i) = \min \{t_c \mid (\forall v_g \in g(a_i)) (\exists t \le t_c : s_t(a_i) = v_g)\}
+    \label{eq:soc_individual} \cite{surynek2021}
+\end{equation} 
+
+
+This thesis focuses on the Sum-of-Costs as the primary optimization criterion in MG-MAPF, motivated by its alignment with total system throughput and efficiency. The computational difficulty of MG-MAPF is notably severe: even when limited to a single agent, the problem is equivalent to a TSP or Hamiltonian path problem; when reduced to a single-goal case per agent, it degenerates to classical MAPF, which is itself NP-hard~\cite{tang2023mgcbs, rahman2005, surynek2021}. MG-MAPF thus encapsulates the complexity of both combinatorial tour planning and multi-agent path coordination, necessitating novel heuristics, scalable solvers, and conflict-aware optimization strategies.
+
+
+\section{State-of-the-Art Solvers}
+This section provides a critical review of the state-of-the-art in solving Multi-Agent Path Finding problems. We begin by surveying the primary solution paradigms for the classical MAPF problem, establishing the foundational algorithms and their trade-offs. We then analyze how these approaches have been extended to the more complex MG-MAPF domain, highlighting the significant scalability challenges that motivate the work in this thesis.
+
+\subsection{Solvers for Classical MAPF}
+The strategies for solving the Multi-Agent Path Finding (MAPF) problem can be broadly classified along several axes. The first major distinction is between centralized and distributed settings.
+In distributed approaches, each agent plans its own path, often reacting to its local perception of other agents, which is robust but may lead to globally suboptimal or uncoordinated behavior \cite{grady2011asynchronous}.
+In contrast, centralized approaches employ a single decision-maker or coordinator with global knowledge of all agents, paths, and the environment. This allows for the computation of globally optimal solutions but can be computationally expensive \cite{felner2017}. The evolutionary algorithm proposed in this thesis falls into the centralized setting. 
+A second axis of classification divides solvers into traditional and intelligent methods. Traditional approach is divided into optimal and suboptimal solver, where optimal is again divided into search and reduction based \cite{qu2013}. 
+
+\subsubsection{Optimal Solver}
+
+Traditional optimal solvers guarantee finding a solution with the minimum possible cost (either sum-of-costs or makespan), provided one exists.
+\begin{enumerate}
+    \item{Joint-State A* Family:} These methods treat the MAPF problem as a search in a high-dimensional joint state space, where a single state consists of the locations of all agents. A* search is then applied to this space. While guaranteed to be optimal, the size of the joint state space grows exponentially with the number of agents, making these approaches infeasible for all but the smallest problems, even with powerful heuristics \cite{goldenberg2014a}.
+    
+    \item{Reduction-based Optimal Solvers:} These methods work by reducing the MAPF problem to another well-known, hard problem for which powerful, general-purpose solvers already exist. For example, MAPF can be compiled into a Boolean Satisfiability (SAT) formula, which can then be solved by a SAT solver \cite{surynek2016mddsat}. Other common targets for reduction include Answer Set Programming (ASP) and Integer Linear Programming (ILP). The performance of these methods is highly dependent on the efficiency of the encoding and the power of the external solver \cite{surynek2016mddsat, surynek2019smtcbs}.
+    
+    \item{Conflict-Based Search (CBS):} Currently the state-of-the-art for sum-of-costs optimization, CBS is a two-level algorithm that avoids searching the joint state space directly. The low level plans optimal paths for individual agents, ignoring others. The high level then searches a "constraint tree" to resolve collisions. When a collision is found, the algorithm branches into two new nodes, each adding a constraint to one of the conflicting agents (e.g., agent A cannot be at vertex V at time T). It explores the node with the lowest cost first, guaranteeing optimality with much better scalability than A*-based methods \cite{sharon2015}.
+    
+    \item{Increasing Cost Tree Search (ICTS):} This is a two-level search algorithm. The high level searches a tree of possible solution costs, starting with the minimum possible cost (the sum of individual shortest paths) and increasing it incrementally. For each cost value, the low-level search then determines if a valid, collision-free solution exists for that exact cost. The first valid solution found is guaranteed to be optimal \cite{sharon2013icts}.
+\end{enumerate}
+
+\subsubsection{Suboptimal Solver}
+
+Suboptimal solvers trade guaranteed optimality for significant gains in speed and scalability.    
+\begin{enumerate}
+    
+    \item {Bounded-Suboptimal Solvers:} These algorithms provide a quality guarantee. They accept a suboptimality factor, w, and are guaranteed to return a solution with a cost no more than w times the optimal cost. A prominent example is Enhanced CBS (ECBS), which modifies the CBS search to expand nodes more greedily, leading to much faster solution times while maintaining the quality bound \cite{barer2014suboptimal}.
+
+    \item {Prioritized Planning:} This is a classic heuristic approach where agents are assigned a fixed priority. They plan their paths sequentially, with each agent treating the paths of higher-priority agents as dynamic obstacles. A well-known example is Hierarchical Cooperative A* (HCA*). While very fast, this method is incomplete (it may fail to find a solution even if one exists) and its solution quality is highly dependent on the predetermined priority ordering \cite{zhang2022hierarchical}.
+
+    \item {Rule-based Solvers:} This category includes very fast algorithms where agents follow a simple set of local rules to navigate and avoid immediate collisions. They often produce solutions of lower quality compared to other methods but excel in speed. An example is Greedy CBS, which adapts the CBS framework to always resolve the largest number of conflicts first, prioritizing a fast solution over a low-cost one \cite{chan2019greedy}.
+
+    \item {Repair-Based:} A distinct and highly effective paradigm starts with an initial, possibly colliding, set of plans and iteratively repairs it. The state-of-the-art MAPF-LNS2 algorithm exemplifies this approach. It repeatedly selects a "neighborhood" of agents, removes their current plans, and re-optimizes their paths. This method is exceptionally powerful, finding near-optimal solutions on massive benchmarks with thousands of agents in mere seconds. \cite{li2021mapfLNS2}.
+\end{enumerate}
+\subsection{Solvers for Multi-Goal MAPF}
+While the literature for classical MAPF is extensive, the more complex Multi-Goal MAPF (MG-MAPF) problem has been explored less systematically, with research efforts focused on adapting powerful paradigms from the classical domain. The dominant line of research for finding optimal solutions has been to extend the highly successful Conflict-Based Search (CBS) framework \cite{sharon2015}. A foundational attempt in this area is Hamiltonian CBS (HCBS) \cite{surynek2021}. This algorithm retains the high-level conflict resolution tree of CBS, but its low-level search must find a minimum-cost Hamiltonian Path (a tour) for each agent that respects the high-level constraints. This low-level task is itself NP-hard, and the overall algorithm's performance is limited by the combinatorial explosion of both the goal sequencing and the high-level conflict resolution \cite{surynek2021}. 
+
+To address the inefficiencies of earlier methods, more recent advancements like MGCBS were introduced by Tang et al. MGCBS \cite{tang2023mgcbs} is also a CBS-based solver but features a more sophisticated low-level search that integrates goal sequencing and pathfinding more tightly and efficiently for a single agent. While MGCBS demonstrates significantly better performance and scalability than HCBS, as an optimal solver, it is still ultimately bound by the exponential complexity of the CBS framework, particularly in scenarios with high agent density \cite{tang2023mgcbs}.
+
+An alternative paradigm to search-based methods involves compilation-based approaches. For example, SMT-HCBS reduces the entire MG-MAPF problem—including all graph, goal, and collision constraints—into a single, complex logical formula to be solved by a Satisfiability Modulo Theories (SMT) solver \cite{surynek2021}. Unlike the CBS-based methods, this is an integrated approach that considers all constraints at once. However, this strategy also faces severe scalability limitations, as the size and complexity of the logical formula become unmanageable for the large-scale instances found in practical applications \cite{surynek2021}.
+
+\section{Evolutionary Approaches}
+\label{sec:ea_intro}
+
+
+\subsection{Foundational Principles of Evolutionary Algorithms}
+The NP-hard nature of Multi-Goal Multi-Agent Path Finding (MG-MAPF) poses significant computational challenges for exact solvers, prompting a shift toward metaheuristic strategies  \cite{tang2023mgcbs, rahman2005, surynek2021}. Metaheuristics are advanced search techniques that steer underlying heuristics to identify, create, or select solutions iteratively, offering high-quality, near-optimal results within feasible time limits without guaranteeing the global optimum. Among these, Evolutionary Algorithms (EAs) stand out as a robust family of metaheuristics, drawing inspiration from biological evolution to optimize complex problems.
+EAs operate on a population of candidate solutions, where each individual referred to as a chromosome represents a potential solution. The quality of each chromosome is evaluated using a fitness function, typically aligned with the problem’s objective. The algorithm evolves this population over generations through a cycle of genetic operators, which are detailed in the following subsections.
+
+\begin{enumerate}
+    
+    \item{Selection}: determines which individuals from the current population serve as "parents" for the next generation. This process is probabilistic, guided by fitness to emulate "survival of the fittest," with the degree of favoring fitter individuals termed selection pressure. A common method, Tournament Selection, randomly selects a small group of \(k\) individuals to form a tournament, choosing the fittest as a parent. The parameter \(k\) directly influences selection pressure, balancing diversity and convergence \cite{michalewicz1996genetic, katoch2021review}.
+
+    \item{Recombination (Crossover)}: enables EAs to explore the search space by blending traits from parent solutions to produce offspring. In the basic single-point crossover, a random crossover point is chosen along the parent chromosomes. The segment before this point comes from the first parent, and the segment after from the second, creating the first offspring, with the reverse for the second offspring \cite{michalewicz1996genetic, katoch2021review}. This process is illustrated in Figure~\ref{fig:single_point_crossover}. 
+    \begin{figure}[h!]
+        \centering
+        \includegraphics[width=0.8\textwidth]{img/single_point_crossover.png}
+        \caption{Single-point crossover process.}
+        \label{fig:single_point_crossover}
+    \end{figure}
+    
+    \item{Mutation}: is a fundamental genetic operator that introduces small, random alterations into an individual's chromosome. Its primary role is to maintain genetic diversity within the population, preventing the algorithm from converging prematurely to a local optimum and enabling the exploration of new regions of the search space. The specific mutation operator used depends heavily on the problem's representation. The classic method for binary strings is bit-flip mutation, where each bit has a small probability of being inverted \cite{kramer2017genetic}. 
+    
+
+\end{enumerate}
+This evolutionary cycle of selection, recombination, and mutation repeats until a termination condition is reached, such as a maximum generation limit or time constraint.
+
+\subsection{Review of EA Applications in MAPF}
+\label{sec:ea_applications}
+
+Evolutionary Algorithms (EAs) have emerged as a versatile tool for addressing the NP-hard complexities of Multi-Agent Path Finding (MAPF) and its extensions, particularly in centralized coordination scenarios. These algorithms leverage population-based evolution to optimize path plans, offering robust solutions for multi-agent challenges. A key architectural approach is co-evolution, where individual agent plans evolve in separate populations, synchronized through a shared fitness evaluation. The foundational Cooperative Co-evolutionary Adaptive Genetic Algorithm (CCAGA) by Cai \& Peng pioneered this method \cite{cai2002cooperative}, and the concept has since been extended by researchers like Kellermann to tackle multi-objective versions of the MAPF problem \cite{kellermann2020multiobjective}.
+Hybrid EAs integrate classical techniques, such as the A*-Aware Coevolutionary Algorithm, combining A* heuristics with evolutionary search for enhanced efficiency \cite{kiadi2025aaware}.
+Decentralized strategies, like those by Farhadi et al., evolve abstract path costs to improve scalability \cite{farhadi2025evolution}, while Paul \& Deshmukh’s Evolutionary Game Theory-based methods develop stable, conflict-free strategies \cite{paulEGTmapf}. 
+The power of these evolutionary frameworks is further underscored by their successful application to problems involving multi-objective and higher-level planning. Directly tackling the multi-objective nature of the problem, Weise et al. have focused on developing scalable Multi-Objective EAs (MOEAs) for MAPF, aiming to efficiently find a diverse set of trade-off solutions between conflicting objectives like sum-of-costs and makespan \cite{weiseMOmapf}.
+Practical applications abound. Queiroz et al. applied EAs to the Multi-Agent Pickup and Delivery (MAPD) problem, optimizing warehouse robot routes, while Miloradović et al. extended this to general Multi-Agent Mission Planning \cite{queiroz2023mapd, miloradovic2019genetic}. The paradigm has also been successfully applied to fleet coordination in specific domains, including path planning for UAVs by Hohmann et al. and for Autonomous Surface Vehicles (ASVs) by Yanes Luis et al \cite{hohmann2021hybrid, yanes2022}.
+These varied applications show that EAs are a highly flexible and powerful tool for multi-agent coordination. However, their application to the specific, dual-layered challenge of MG-MAPF, particularly using advanced techniques like linkage learning, remains a promising and underexplored area, which this thesis aims to address.
+
+\medskip
+These varied applications show that EAs are a highly flexible and powerful tool for multi-agent coordination. However, their application to the specific, dual-layered challenge of MG-MAPF, particularly using advanced techniques like linkage learning, remains a promising and underexplored area, which this thesis aims to address.
+
+\section{Advanced EA Concepts for this Thesis}
+\label{sec:advanced_ea}
+
+The method proposed in this thesis is built upon a foundation of modern, sophisticated concepts in evolutionary computation that are designed to overcome the limitations of traditional Evolutionary Algorithms (EAs). This chapter provides a detailed, technical description of these foundational "building blocks." We begin by explaining the core challenge that motivates this line of research—the "building block" problem—and introduce Linkage Learning as the paradigm designed to solve it. We then detail the specific mechanisms and data structures that implement linkage learning, and finally describe the state-of-the-art P3 framework that puts these principles into practice.
+\subsection{The "Building Block" Problem and the Principle of Linkage Learning}
+A primary limitation of traditional EAs when applied to complex problems is their use of problem-agnostic genetic operators. A solution's quality often depends on intricate, non-linear interactions between groups of decision variables. These synergistic groups are formally known as schemata or, more intuitively, "building blocks" \cite{kramer2017genetic}. Standard crossover operators disrupt these building blocks randomly, which is a critical barrier to efficient optimization in a deeply interconnected problem.
+To overcome this, a sophisticated class of EAs employs Linkage Learning. The goal of linkage learning is to automatically identify these crucial building blocks by learning the dependency structure between the problem's variables during the optimization run \cite{thierens2011ltga}. By understanding which variables are "linked," the algorithm can employ more intelligent recombination operators that preserve these effective combinations, leading to a significantly more powerful search process \cite{thierens2013ltga}.
+
+\subsection{Implementation of Linkage Learning}
+\label{sec:linkage_implementation}
+
+The implementation of linkage learning involves two key stages: first, quantifying the dependencies between all pairs of variables, and second, building a hierarchical model from that information.
+
+\subsubsection{Modeling Dependencies: The Dependency Structure Matrix (DSM)}
+\label{subsubsec:dsm}
+
+The Dependency Structure Matrix (DSM) is a key tool in linkage learning, designed to capture dependencies between decision variables (genes) in evolutionary optimization \cite{hsu2015dsmgaii}. Represented as an \( n \times n \) square matrix, where \( n \) is the number of genes, the DSM stores pairwise dependency strengths, with each entry \( DSM_{i,j} \in \mathbb{R} \) quantifying the statistical relationship between the \( i \)-th and \( j \)-th genes. This structure, rooted in information theory, enables evolutionary algorithms to preserve critical solution components, enhancing optimization effectiveness for complex problems \cite{hsu2015dsmgaii}.
+
+The dependency strength is typically measured using mutual information, defined for two random variables \( X_i \) and \( X_j \) as:
+\begin{equation}
+    I(X_i, X_j) = \sum_{x_i \in X_i} \sum_{x_j \in X_j} p(x_i, x_j) \ln \left( \frac{p(x_i, x_j)}{p(x_i)p(x_j)} \right) \geq 0,
+\end{equation}
+where \( p(x_i, x_j) \) is the joint probability of values \( x_i \) and \( x_j \), and \( p(x_i) \), \( p(x_j) \) are the marginal probabilities, estimated from the population of solutions \cite{hsu2015dsmgaii, przewozniczek2020mop3}. If \( X_i \) and \( X_j \) are independent, \( p(x_i, x_j) = p(x_i)p(x_j) \), resulting in \( I(X_i, X_j) = 0 \). For binary optimization problems, such as those encoding discrete decisions, the mutual information is adapted as:
+\begin{equation}
+    I(G_i, G_j) = \sum_{g_i \in \{0,1\}} \sum_{g_j \in \{0,1\}} p_{i,j}(g_i, g_j) \ln \left( \frac{p_{i,j}(g_i, g_j)}{p_i(g_i)p_j(g_j)} \right),
+\end{equation}
+where \( G_i \) and \( G_j \) represent the \( i \)-th and \( j \)-th genes, \( p_{i,j}(g_i, g_j) \) is the joint probability that \( G_i = g_i \) and \( G_j = g_j \), and \( p_i(g_i) \), \( p_j(g_j) \) are the marginal probabilities. The value of \( I(G_i, G_j) \) is proportional to the dependency strength, with higher values indicating stronger relationships \cite{przewozniczek2020mop3}.
+
+\subsubsection{Hierarchical Modeling: The Linkage Tree}
+\label{subsubsec:linkage_tree}
+
+The Dependency Structure Matrix (DSM) provides pairwise dependency information that is used to build a hierarchical model of variable relationships, known as a Linkage Tree, which groups dependent genes into clusters to guide recombination in evolutionary algorithms \cite{hsu2015dsmgaii}. This model is constructed using an agglomerative hierarchical clustering algorithm, specifically the Unweighted Pair Group Method with Arithmetic Mean (UPGMA), which iteratively merges clusters based on their dependency strength \cite{thierens2011ltga}. The construction process is as follows:
+\begin{enumerate}
+    \item Initialization: Each of the \( n \) variables is initialized as a singleton cluster, resulting in \( n \) initial clusters, where \( n \) is the problem size.
+    \item Iterative Merging: While multiple clusters remain, identify the two clusters \( C_i \) and \( C_j \) with the smallest distance (indicating highest dependency) and merge them into a new cluster \( C_{\text{new}} = C_i \cup C_j \). The distance between two single-gene clusters \( G_i \) and \( G_j \) is computed as:
+    \begin{equation}
+        D(G_i, G_j) = \frac{H(G_i, G_j) - I(G_i, G_j)}{H(G_i, G_j)},
+    \end{equation}
+    where \( I(G_i, G_j) \) is the mutual information (as defined in Equation (2) of the DSM subsection), and the joint entropy \( H(G_i, G_j) \) is:
+    \begin{equation}
+        H(G_i, G_j) = -\sum_{g_i \in G_i} \sum_{g_j \in G_j} p_{i,j}(g_i, g_j) \ln p_{i,j}(g_i, g_j).
+    \end{equation}
+    For clusters with multiple genes, the distance is updated using the reduction formula:
+    \begin{equation}
+        D(C_k, C_i \cup C_j) = \frac{|C_i| D(C_k, C_i) + |C_j| D(C_k, C_j)}{|C_i| + |C_j|},
+    \end{equation}
+    where \( |C_i| \), \( |C_j| \), and \( |C_k| \) denote the sizes of clusters \( C_i \), \( C_j \), and \( C_k \), respectively \cite{thierens2011ltga}. If \( H(G_i, G_j) = 0 \), then \( D(G_i, G_j) = 0 \).
+    \item Tree Update: Create a new internal node in the Linkage Tree for \( C_{\text{new}} \), with \( C_i \) and \( C_j \) as its child nodes.
+\end{enumerate}
+The resulting Linkage Tree is a binary tree, with leaves representing individual variables and internal nodes encapsulating clusters of dependent variables, referred to as building blocks, which guide recombination to preserve critical solution structures \cite{hsu2015dsmgaii, thierens2013ltga}.
+This hierarchical clustering process continues until all variables are merged into a single cluster, forming a complete Linkage Tree that informs recombination strategies in methods like the Linkage Tree Genetic Algorithm (LTGA) \cite{thierens2011ltga, thierens2013ltga} and the Parameter-less Population Pyramid (P3) \cite{goldman2015}.
+
+\subsection{The Parameter-less Population Pyramid (P3) Framework}
+\label{sec:p3_framework_chapter}
+
+The Parameter-less Population Pyramid P3 is an advanced evolutionary algorithm that leverages the Linkage Tree for parameter-free optimization in discrete domains \cite{goldman2015}. It employs a pyramid-shaped population structure \( P = \{P_0, P_1, \ldots, P_L\} \), with larger, diverse lower levels and smaller, elite higher levels, dynamically adjusting \( L \) based on solution quality. A new random individual is generated, optimized via First Improvement Hill-Climbing (FIHC), and inserted into the pyramid by mixing with individuals at each level using the Optimal Mixing (OM) operator. If mixing improves fitness, the individual advances; otherwise, it is inserted at the current level if unique and fitter than average. The pyramid grows adaptively when individuals surpass the highest level \cite{goldman2015}. Figure~\ref{fig:p3} illustrates this process.
+
+The OM operator uses Linkage Tree clusters for recombination \cite{thierens2011ltga}. For a source individual \( s_{\text{source}} = [x_1, \ldots, x_n] \), a random donor \( s_{\text{donor}} = [y_1, \ldots, y_n] \), and a non-root cluster \( C = \{i_1, \ldots, i_m\} \), OM replaces source genes in \( C \) with donor genes, producing \( s'[i] = y_i \) if \( i \in C \), else \( s'[i] = x_i \). If \( f(s') \geq f(s_{\text{source}}) \), \( s' \) is retained; otherwise, it is discarded. OM iterates over all non-root clusters, preserving dependent building blocks \cite{goldman2015, przewozniczek2020mop3}.
+
+FIHC refines solutions by exploring the neighborhood \( N(s) = \{ s' \mid \exists i, s'[i] = 1 - x_i, s'[j] = x_j \text{ for } j \neq i \} \) for a binary solution \( s = [x_1, \ldots, x_n] \). It accepts the first neighbor \( s' \) with \( f(s') > f(s) \), terminating if no improvement is found, ensuring efficiency \cite{goldman2015, przewozniczek2020mop3}.
+
+P3’s pyramid structure, OM, and FIHC create a self-regulating framework that balances exploration and exploitation, making it effective for complex optimization tasks \cite{goldman2015, hsu2015dsmgaii}. 
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.8\textwidth]{img/P3.png}
+    \caption{P3 idea visualization. \cite{przewozniczek2020mop3}}
+    \label{fig:p3}
+\end{figure}
+
+\section{Research Gaps and Motivation for the Proposed Model}
+\label{sec:research_gaps}
+
+% Identifying the research gap
+The literature review establishes a comprehensive foundation for understanding the Multi-Agent Path Finding (MAPF) problem and its more complex Multi-Goal variant (MG-MAPF), which is critical for applications like warehouse automation \cite{wurman2008, surynek2021}. Classical MAPF, where each agent navigates to a single goal, has been extensively addressed through search-based solvers like Conflict-Based Search (CBS) and its suboptimal variants, such as MAPF-LNS2, which balance solution quality and computational efficiency \cite{sharon2015, li2021mapfLNS2}. However, MG-MAPF introduces a dual-layered challenge: determining the optimal sequence of multiple goals per agent (akin to the NP-hard Traveling Salesman Problem) and coordinating conflict-free paths across all agents \cite{applegate2011, yu2013}. Existing MG-MAPF solvers, such as Hamiltonian CBS (HCBS) and MGCBS, extend the CBS framework to incorporate goal sequencing but struggle with exponential runtime growth in high-density scenarios with large fleets and numerous goals \cite{surynek2021, tang2023mgcbs}. Compilation-based approaches, like SMT-HCBS, further exacerbate scalability issues by encoding the problem into complex logical formulas, rendering them impractical for real-world applications \cite{surynek2021}.
+
+Evolutionary Algorithms (EAs) offer a promising metaheuristic alternative, having been successfully applied to classical MAPF and related problems, such as Multi-Agent Pickup and Delivery (MAPD) and UAV path planning \cite{cai2002cooperative, queiroz2023mapd, yanes2022}. However, our review reveals that their application to MG-MAPF is nascent, particularly concerning modern EA techniques capable of handling the problem's highly interconnected decision variables. The effectiveness of traditional EA operators is limited by their tendency to disrupt the critical dependencies between goal sequences and agent interactions \cite{pelikan2005}. While advanced EA frameworks like the Parameter-less Population Pyramid (P3), which use linkage learning to address this issue, have shown success in other domains, they remain an underexplored area for MG-MAPF \cite{goldman2015, thierens2011ltga}. This presents a clear research gap: the need for a scalable, intelligent EA specifically engineered for the unique structure of the MG-MAPF problem . 
+
+% Motivation for the proposed model
+
+The primary purpose of this thesis is to be the first to bridge this critical gap. However, our contribution is not merely the application of an existing algorithm to a new problem. Recognizing that a generic framework is insufficient for MG-MAPF's complexity, the central and most significant contribution of this work is the design and implementation of a novel, domain-specific recombination operator: the Conflict-Hotspot Hybrid Mixing (CHHM).
+This novel operator is integrated into a complete, high-performance solver, further enhanced by a suite of specialized mutation operators,use by First Improvement Hill-Climber (FIHC) for local refinement, repair algorithm and an efficient partial fitness evaluation technique. The resulting methodology provides a scalable and practical solution for large-scale MG-MAPF instances, with direct applications in optimizing e-commerce fulfillment processes. The following chapters will now detail this proposed approach and its experimental validation.
+
+
+\section{Conclusions}
+This literature review has established the theoretical and practical foundations for tackling the Multi-Goal Multi-Agent Path Finding (MG-MAPF) problem, a critical challenge in robotics with applications in warehouse automation and beyond \cite{wurman2008, surynek2021}. Classical MAPF, where agents navigate to single goals, has been well-addressed by optimal solvers like CBS and suboptimal methods like MAPF-LNS2, which offer trade-offs between optimality and scalability \cite{sharon2015, li2021mapfLNS2}. However, MG-MAPF’s dual-layered complexity—combining NP-hard goal sequencing (akin to TSP) and conflict-free path coordination—poses significant challenges for existing solvers like HCBS and MGCBS, which struggle with scalability in high-density scenarios \cite{applegate2011, yu2013, surynek2021, tang2023mgcbs}. 
+
+Our analysis then shifted to heuristic approaches, focusing on Evolutionary Algorithms (EAs) as a promising, scalable alternative. We found that while EAs have been successfully applied to classical MAPF and a wide range of related complex problems \cite{cai2002cooperative, thierens2011ltga, yanes2022}. This review has identified a specific and critical research gap: the lack of a systematic application of modern, advanced EAs to the dual-layered challenge of MG-MAPF. 
+
+% Highlighting the research gap and thesis contribution
+This thesis directly addresses this gap by proposing a novel hybrid evolutionary algorithm specifically engineered for MG-MAPF, building upon concepts from our prior work. Our proposed model offers a scalable, conflict-aware, and computationally efficient method for finding high-quality solutions to the MG-MAPF problem. The use of the advanced P3 framework \cite{goldman2015} provides the necessary structure to effectively model the problem's complex interdependencies through linkage learning. The core of our contribution, the Conflict-Hotspot Hybrid Mixing (CHHM) recombination operator, leverages this structure to intelligently generate and improve solutions. The next chapter will now lay out our proposed methodology in detail, showing exactly how this algorithm solves the problems identified in the current state-of-the-art.
