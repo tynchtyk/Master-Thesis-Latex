@@ -14,40 +14,41 @@ This chapter is structured as follows: Section~\ref{sec:overall_architecture} de
 \section{Overall Algorithmic Architecture}
 \label{sec:overall_architecture}
 
-The proposed methodology is built upon the Parameter-less Population Pyramid (P3) framework, as detailed in the previous chapter (\ref{sec:p3_framework_chapter}) \cite{goldman2015}.This section provides a high-level overview of this process, detailing the main evolutionary cycle and its stopping conditions.
+The proposed methodology is built upon the Parameter-less Population Pyramid (P3) framework, as detailed in the previous chapter (\ref{sec:p3_framework_chapter}) \cite{goldman2015}. This section provides a high-level overview of this process, detailing the main evolutionary cycle and its stopping conditions.
 
 \subsection{The Main Evolutionary Cycle}
 
+% ALGORITHM 1: P3-MAPF Main Loop
+% ==========================================
 \begin{algorithm}[h!]
-\caption{Main Loop of the P3 Algorithm}
+\caption{P3-MAPF Main Evolutionary Cycle}
 \label{alg:main_loop}
 \begin{algorithmic}[1]
-\Require Graph \( G \), Robots \( R \) \Comment{Each with start and targets}
-\State \textit{pyramid} $\gets$ emptyList()
-\State \textit{bestInd} $\gets$ \textit{null}
+\Require Graph $G$, Agents $A$
+\State $pyramid \gets \Call{EmptyList}{}$
+\State $bestSol \gets \textbf{null}$
 
-\While{\textbf{not} stopCriteriaMet{}}
-    \State \textit{newInd} $\gets$ createSolution{} 
-    \State \textit{optInd} $\gets$ applyFIHC({\textit{newInd}}) \Comment{See Alg.~\ref{alg:fihc}}
+\While{\textbf{not} \Call{StopCriteriaMet}{}}
+    \State $newSol \gets \Call{CreateSolution}{}$ 
+    \State $optimizedSol \gets \Call{ApplyFIHC}{newSol}$ 
 
-    \ForAll{\textit{level} \textbf{in} levels{}}
-        \State \textit{partnerInd} $\gets$ selectRandom({\textit{level}})
-        \State \textit{mixInd} $\gets$ optimalMix({\textit{optInd}, \textit{partnerInd}}) \Comment{See Alg.~\ref{alg:chhm_operator}}
-        \State \textit{optMixInd} $\gets$ applyFIHC({\textit{mixInd}})
+    \ForAll{$level$ \textbf{in} $levels$}
+        \State $partner \gets \Call{SelectRandom}{level}$
+        \State $mixedSol \gets \Call{OptimalMix}{optimizedSol, partner}$ 
+        \State $optimizedMix \gets \Call{ApplyFIHC}{mixedSol}$
 
-        \If{fitness({\textit{optMixInd}}) $<$ fitness({\textit{optInd}})}
-            \State \textit{optInd} $\gets$ \textit{optMixInd}
+        \If{$\Call{Fitness}{optimizedMix} < \Call{Fitness}{optimizedSol}$}
+            \State $optimizedSol \gets optimizedMix$
         \EndIf
     \EndFor
 
-    \State addToPyramid({\textit{pyramid}, \textit{optInd}})
+    \Call{AddToPyramid}{pyramid, optimizedSol}
 
-    \If{\textit{bestInd} = \textit{null} \textbf{or} fitness({\textit{optInd}}) $<$ fitness({\textit{bestInd}})}
-        \State \textit{bestInd} $\gets$ \textit{optInd}
+    \If{$bestSol = \textbf{null} \textbf{ or } \Call{Fitness}{optimizedSol} < \Call{Fitness}{bestSol}$}
+        \State $bestSol \gets optimizedSol$
     \EndIf
 \EndWhile
-
-\State \Return \textit{bestInd}
+\State \Return $bestSol$
 \end{algorithmic}
 \end{algorithm}
 
@@ -146,36 +147,42 @@ The second term is the penalty, where $C(\Pi)$ is the total Conflict Count, dete
 
 A core component of the fitness function is the conflict count, $C(\Pi)$. The method for calculating this value depends on whether a full or partial evaluation (see \ref{sec:partial_fitness}) is being performed. In the case of a full evaluation---which is applied to newly generated individuals where partial evaluation is not possible---a systematic scan of the entire solution is performed to identify all collisions. This comprehensive process, formalized in Algorithm~\ref{alg:conflict_detection}, iterates through each time step of the plan to check for the two primary types of collisions considered in this thesis: vertex and swapping conflicts.
 
+% ==========================================
+% ALGORITHM 2: Conflict Detection
+% ==========================================
 \begin{algorithm}[h!]
-\caption{Conflict Detection Algorithm}
+\caption{Conflict Detection}
 \label{alg:conflict_detection}
 \begin{algorithmic}[1]
-\Require An individual solution, \textit{indiv} (a map of agent IDs to paths)
-\State \textit{conflicts} $\gets$ emptyList()
-\State \textit{horizon} $\gets$ getMaxPathLength(\textit{indiv})
-\Statex
-\For{$t \gets 1$ to \textit{horizon}}
-    \State \textit{vertexMap} $\gets$ emptyMap()
-    \State \textit{edgeMap} $\gets$ emptyMap()
-    \For{each \textit{agentId}, \textit{path} in \textit{indiv}}
-        \State $v \gets$ getLocation(\textit{path}, $t$)
-        \State $u \gets$ getLocation(\textit{path}, $t-1$)
-        \If{$v$ is in \textit{vertexMap}}
-            \State \textit{otherAgentId} $\gets$ \textit{vertexMap}[$v$]
-            \State \textit{conflicts}.add(("vertex", $t$, $v$, \textit{agentId}, \textit{otherAgentId}))
+\Require Solution $solution$
+\State $conflicts \gets \Call{EmptyList}{}$
+\State $maxTime \gets \Call{GetMaxTime}{solution}$
+
+\For{$t \gets 1$ \textbf{to} $maxTime$}
+    \State $vertexMap \gets \Call{EmptyMap}{}$
+    \State $edgeMap \gets \Call{EmptyMap}{}$
+    
+    \ForAll{$agent, path$ \textbf{in} $solution$}
+        \State $currLoc \gets \Call{GetLoc}{path, t}$
+        \State $prevLoc \gets \Call{GetLoc}{path, t-1}$
+        
+        \If{$currLoc \in vertexMap$}
+            \State $other \gets vertexMap[currLoc]$
+            \State \Call{Add}{$conflicts$, (\text{``vertex''}, $t, currLoc, agent, other$)}
         \Else
-            \State \textit{vertexMap}[$v$] $\gets$ \textit{agentId}
+            \State $vertexMap[currLoc] \gets agent$
         \EndIf
-        \If{$u \neq v$}
-            \If{edge $(v,u)$ is in \textit{edgeMap}}
-                \State \textit{otherAgentId} $\gets$ \textit{edgeMap}[$(v,u)$]
-                \State \textit{conflicts}.add(("edge", $t$, $(u,v)$, \textit{agentId}, \textit{otherAgentId}))
+        
+        \If{$prevLoc \neq currLoc$}
+            \If{$(currLoc, prevLoc) \in edgeMap$}
+                \State $other \gets edgeMap[(currLoc, prevLoc)]$
+                \State \Call{Add}{$conflicts$, (\text{``swap''}, $t, (prevLoc, currLoc), agent, other$)}
             \EndIf
-            \State \textit{edgeMap}[$(u,v)$] $\gets$ \textit{agentId}
+            \State $edgeMap[(prevLoc, currLoc)] \gets agent$
         \EndIf
     \EndFor
 \EndFor
-\State \Return{\textit{conflicts}}
+\State \Return $conflicts$
 \end{algorithmic}
 \end{algorithm}
 
@@ -209,44 +216,70 @@ The proposed algorithm is incremental, operating by injecting newly created and 
 
 The first method, Heuristic Path Construction, applies a greedy, nearest-neighbor heuristic. The agent starts at its initial position and iteratively plans a shortest path to the closest unvisited goal from its current location, repeating until all its goals are included in the tour. This process is formalized in Algorithm~\ref{alg:heuristic_path}.
 
+% ==========================================
+% ALGORITHM 3: Heuristic Path Construction
+% ==========================================
 \begin{algorithm}[h!]
 \caption{Heuristic Path Construction}
 \label{alg:heuristic_path}
 \begin{algorithmic}[1]
-\Require Robot $r$, Graph $g$
-\State \textit{path} $\gets$ [$r$.start]
-\State \textit{currentLoc} $\gets$ $r$.start
-\State \textit{remainingGoals} $\gets$ copy($r$.targets)
-\While{\textit{remainingGoals} is not empty}
-    \State \textit{nextGoal} $\gets$ findClosestGoal(\textit{remainingGoals}, \textit{currentLoc}, $g$)
-    \State \textit{segment} $\gets$ shortestPath(\textit{currentLoc}, \textit{nextGoal}, $g$)
-    \State \textit{path}.append(\textit{segment}[1:])
-    \State \textit{currentLoc} $\gets$ \textit{nextGoal}
-    \State \textit{remainingGoals}.remove(\textit{nextGoal})
+\Require Agent $a$, Graph $G$
+\State $path \gets [a.start]$
+\State $currentLoc \gets a.start$
+\State $unvisitedGoals \gets \Call{Copy}{a.targets}$
+
+\While{$unvisitedGoals \neq \emptyset$}
+    \State $nextGoal \gets \Call{FindClosest}{unvisitedGoals, currentLoc, G}$
+    \State $segment \gets \Call{ShortestPath}{currentLoc, nextGoal, G}$
+    
+    \State \Call{Append}{$path$, \textsc{Rest}($segment$)} 
+    
+    \State $currentLoc \gets nextGoal$
+    \State \Call{Remove}{unvisitedGoals, nextGoal}
 \EndWhile
-\State \Return{\textit{path}}
+
+\State \Return $path$
 \end{algorithmic}
 \end{algorithm}
 
 The second method, Randomized Waypoint Path Construction, builds a randomized tour to encourage broader exploration of the search space. It augments the agent’s required goal set with additional random waypoints from the graph, shuffles the resulting sequence, and generates a path by connecting the waypoints in order. This process is formalized in Algorithm~\ref{alg:random_path}.
 
+% ==========================================
+% ALGORITHM 4: Randomized Waypoint Path Construction
+% ==========================================
 \begin{algorithm}[h!]
 \caption{Randomized Waypoint Path Construction}
 \label{alg:random_path}
 \begin{algorithmic}[1]
-\Require Robot $r$, Graph $g$
-\State \textit{waypoints} $\gets$ copy($r$.targets)
-\State \textit{numExtra} $\gets$ randomInteger(1, \texttt{len}(\textit{waypoints}))
-\State \textit{extraPoints} $\gets$ sampleRandomNodes($g$, \textit{numExtra}, exclude=$r$.targets $\cup$ \{$r$.start\})
-\State \textit{waypoints}.append(\textit{extraPoints})
-\State shuffle(\textit{waypoints})
-\State \textit{sequence} $\gets$ [$r$.start] + \textit{waypoints}
-\State \textit{fullPath} $\gets$ []
-\For{$i \gets 0$ to \texttt{len}(\textit{sequence}) - 2}
-    \State \textit{segment} $\gets$ shortestPath(\textit{sequence}[$i$], \textit{sequence}[$i+1$], $g$)
-    \State \textit{fullPath}.append(\textit{segment}[1:] if \textit{fullPath} else \textit{segment})
+\Require Agent $a$, Graph $G$
+\State $goals \gets \Call{Copy}{a.targets}$
+\State $n \gets \Call{Len}{goals}$
+\State $k \gets \Call{RandInt}{1, n}$
+\State $exclusions \gets a.targets \cup \{a.start\}$
+\State $waypoints \gets \Call{SampleNodes}{G, k, exclusions}$
+
+\State \Call{Append}{goals, waypoints}
+\State \Call{Shuffle}{goals}
+
+\State $sequence \gets [a.start]$
+\State \Call{Append}{sequence, goals}
+
+\State $fullPath \gets \Call{EmptyList}{}$
+\State $seqLen \gets \Call{Len}{sequence}$
+
+\For{$i \gets 0$ \textbf{to} $seqLen - 2$}
+    \State $u \gets sequence[i]$
+    \State $v \gets sequence[i+1]$
+    \State $segment \gets \Call{ShortestPath}{u, v, G}$
+    
+    \If{$fullPath = \emptyset$}
+        \State \Call{Append}{fullPath, segment}
+    \Else
+        \State \Call{Append}{$fullPath$, \textsc{Rest}($segment$)}
+    \EndIf
 \EndFor
-\State \Return{\textit{fullPath}}
+
+\State \Return $fullPath$
 \end{algorithmic}
 \end{algorithm}
 
@@ -261,7 +294,7 @@ Mutation is a critical operator for maintaining diversity in the population and 
 
     \item Insert Mutation: This operator introduces a “wait” action to resolve temporal conflicts. It randomly selects a vertex $v_p^i$ at index $p$ in path $\tau_i$ and duplicates it in the sequence. Formally, a path segment $(v_{p-1}^i, v_p^i, v_{p+1}^i)$ becomes $(v_{p-1}^i, v_p^i, v_p^i, v_{p+1}^i)$. This modification increases the path length $|\tau_i|$ by one but is critical for finding feasible solutions by adjusting agent timing.
 
-    \item Delete Mutation: This operator attempts to shorten or restructure a path by removing an interior vertex. It selects an interior vertex $w=v_p^i$ from a segment $(u, w, v)$. If $w$ is not a required goal ($w \notin g(a_i)$), the operator attempts to re-route the path from the predecessor $u$ to the successor $v$ via a randomly selected neighbor of the deleted vertex, $w' \in N(w)$ \cite{yanes2022}. Figure  \ref{fig:delete_mutation} illustrates this structure. .
+    \item Delete Mutation: This operator attempts to shorten or restructure a path by removing an interior vertex. It selects an interior vertex $w=v_p^i$ from a segment $(u, w, v)$. If $w$ is not a required goal ($w \notin g(a_i)$), the operator attempts to re-route the path from the predecessor $u$ to the successor $v$ via a randomly selected neighbor of the deleted vertex, $w' \in N(w)$ \cite{yanes2022}. Figure  \ref{fig:delete_mutation} illustrates this structure.
 \end{enumerate}
 
 
@@ -353,38 +386,50 @@ A critical aspect of our FIHC implementation is managing the computational cost 
 
 The FIHC process is formalized in Algorithm~\ref{alg:fihc}. The algorithm systematically cycles through each agent in a randomized order. For each agent, it attempts a small number of random mutations of each type. As soon as any trial produces a neighboring solution with a better fitness score, that new solution is accepted, and the entire search process restarts from that new, improved point. The hill-climbing terminates only when a full pass through all agents and all sampled mutations fails to find any further improvement.
 
+% ==========================================
+% ALGORITHM 5: FIHC
+% ==========================================
 \begin{algorithm}[h!]
-\caption{First Improvement Hill-Climber (FIHC) with Trials}
+\caption{First Improvement Hill-Climber (FIHC)}
 \label{alg:fihc}
 \begin{algorithmic}[1]
-\Require A candidate solution, $\Pi_{current}$; number of trials, \textit{trial}
-\State $\Pi_{best} \gets \Pi_{current}$
-\Loop \label{line:fihc_restart_loop} 
-    \State $improvementFound \gets \text{False}$
-    \State Let $A_{shuffled}$ be a randomly shuffled list of all agents.
-    \For{each agent $a_i$ in $A_{shuffled}$}
-        \State Let $M_{shuffled}$ be a randomly shuffled list of mutation types.
-        \For{each mutation type $m$ in $M_{shuffled}$}
-            \For{$s \gets 1$ to \textit{trial}} \Comment{Perform a fixed number of random trials}
-                \State $\Pi_{trial} \gets$ applyMutation($m$, $\Pi_{best}$, $a_i$)
-                \State $\Pi_{trial} \gets$ repairIndividual($\Pi_{trial}$)
-                \If{fitness($\Pi_{trial}$) $<$ fitness($\Pi_{best}$)}
-                    \State $\Pi_{best} \gets \Pi_{trial}$
-                    \State $improvementFound \gets \text{True}$
-                    \State \textbf{goto} \ref{line:fihc_restart_loop} \Comment{Restart search from new best solution}
+\Require Solution $currentSol$, Trials $k$
+\State $bestSol \gets currentSol$
+
+\Loop \label{line:fihc_loop}
+    \State $improved \gets \textbf{false}$
+    
+    \Comment{Fetch and shuffle agents}
+    \State $allAgents \gets \Call{AllAgents}{}$ 
+    \State $agents \gets \Call{Shuffle}{allAgents}$
+    
+    \ForAll{$a$ \textbf{in} $agents$}
+        \Comment{Fetch and shuffle mutation types (Rewire, Insert, Delete)}
+        \State $allMutations \gets \Call{GetMutations}{}$
+        \State $mutations \gets \Call{Shuffle}{allMutations}$
+        
+        \ForAll{$m$ \textbf{in} $mutations$}
+            \For{$i \gets 1$ \textbf{to} $k$} 
+                \State $candidate \gets \Call{ApplyMutation}{m, bestSol, a}$
+                \State $candidate \gets \Call{Repair}{candidate}$
+                
+                \If{$\Call{Fitness}{candidate} < \Call{Fitness}{bestSol}$}
+                    \State $bestSol \gets candidate$
+                    \State $improved \gets \textbf{true}$
+                    \State \textbf{goto} \ref{line:fihc_loop} \Comment{Restart from improved solution}
                 \EndIf
             \EndFor
         \EndFor
     \EndFor
-    \If{\textbf{not} $improvementFound$}
-        \State \textbf{break} \Comment{No improvement found in a full pass; local optimum reached}
+    
+    \If{\textbf{not} $improved$}
+        \State \textbf{break} 
     \EndIf
 \EndLoop
-\State \Return $\Pi_{best}$
+
+\State \Return $bestSol$
 \end{algorithmic}
 \end{algorithm}
-
-
 
 \subsection{Repair Algorithm}
 \label{subsec:repair}
@@ -396,37 +441,48 @@ The application of genetic operators, such as crossover and mutation, introduce 
     \item{Goal Visitation Validity.} After ensuring topological integrity, the algorithm checks that the agent’s goal set $g(a_i)$ is fully contained in the path’s vertex set $V(\tau_i)$. For any missing goal vertex $v_g \in g(a_i)$, the algorithm appends the shortest path from the current path’s final vertex to $v_g$. This process repeats until all goals are included, ensuring the path satisfies the agent’s objectives.
 \end{enumerate}
 The algorithm’s operation is formalized in Algorithm~\ref{alg:path_repair}. It iterates over each agent, repairs its path for topological and goal constraints, and constructs a new, valid solution.
+
+% ==========================================
+% ALGORITHM 6: Repair
+% ==========================================
 \begin{algorithm}[h!]
 \caption{Repair Algorithm}
 \label{alg:path_repair}
 \begin{algorithmic}[1]
-\Require An individual $\Pi$, graph $G$, agent goals $g(a_i)$
-\Ensure A valid solution $\Pi_{repaired}$
-\State $\Pi_{repaired} \gets$ Empty solution
-\For{each agent $a_i$ in $\Pi$}
-    \State $\tau_i \gets \Pi[a_i]$ 
-    \State $\tau_{new} \gets [\tau_i[0]]$
-    \For{each vertex $v$ in $\tau_i[1:]$} \Comment{Stage 1: Ensure Topological Validity}
-        \State $u \gets \tau_{new}[-1]$ 
-        \If{$(u, v)$ is an edge in $G$ or $u = v$}
-            \State $\tau_{new}$.append($v$)
+\Require Solution $solution$, Graph $G$, Goals $goalMap$
+\Ensure Valid Solution $repairedSol$
+\State $repairedSol \gets \Call{EmptySolution}{}$
+
+\ForAll{$a$ \textbf{in} $solution$}
+    \State $oldPath \gets solution[a]$
+    \State $path \gets [oldPath[0]]$
+    
+    \Comment{Stage 1: Topological Validity}
+    \ForAll{$v$ \textbf{in} \textsc{Rest}($oldPath$)} 
+        \State $u \gets \textsc{Last}(path)$
+        \If{$(u, v) \in E(G) \lor u = v$}
+            \State \Call{Append}{$path$, $v$}
         \Else
-            \State $\sigma \gets$ Shortest path from $u$ to $v$ in $G$
-            \State $\tau_{new}$.append($\sigma[1:]$) 
+            \State $segment \gets \Call{ShortestPath}{u, v, G}$
+            \State \Call{Append}{$path$, \textsc{Rest}($segment$)}
         \EndIf
     \EndFor
-    \For{each goal $v_g$ in $g(a_i)$}  \Comment{Stage 2: Ensure Goal Visitation}
-        \If{$v_g$ not in $\tau_{new}$}
-            \State $\sigma \gets$ Shortest path from $\tau_{new}[-1]$ to $v_g$ in $G$
-            \State $\tau_{new}$.append($\sigma[1:]$) 
+    
+    \Comment{Stage 2: Goal Visitation Validity}
+    \ForAll{$g$ \textbf{in} $goalMap[a]$} 
+        \If{$g \notin path$}
+            \State $u \gets \textsc{Last}(path)$
+            \State $segment \gets \Call{ShortestPath}{u, g, G}$
+            \State \Call{Append}{$path$, \textsc{Rest}($segment$)}
         \EndIf
     \EndFor
-    \State $\Pi_{repaired}[a_i] \gets \tau_{new}$
+    
+    \State $repairedSol[a] \gets path$
 \EndFor
-\State \Return $\Pi_{repaired}$
+
+\State \Return $repairedSol$
 \end{algorithmic}
 \end{algorithm}
-
 
 \section{The Core Contribution}
 \label{sec:core_novelty}
@@ -436,7 +492,7 @@ We begin by introducing the construction of the linkage tree, followed by a deta
 
 \subsection{Linkage Tree}
 \label{sec:conflict_linkage}
-Linkage learning is a powerful paradigm for solving complex combinatorial problems~\cite{hsu2015dsmgaii, thierens2011ltga}. However, applying classical Dependency Structure Matrix (DSM)-based linkage learning from information theory \ref{hsu2015dsmgaii} to path-level representations in Multi-Goal Multi-Agent Path Finding (MG-MAPF) is computationally infeasible. In MG-MAPF, each agent’s chromosome encodes a complete spatio-temporal path. With \( k \) agents and an average path length \( L \), the total number of decision variables becomes \( N = k \cdot L \). Consequently, a traditional DSM constructed at the path-vertex level would have a space complexity of \( O(N^2) = O((kL)^2) \), which is prohibitively large for practical problem sizes.
+Linkage learning is a powerful paradigm for solving complex combinatorial problems~\cite{hsu2015dsmgaii, thierens2011ltga}. However, applying classical Dependency Structure Matrix (DSM)-based linkage learning from information theory~\cite{hsu2015dsmgaii} to path-level representations in Multi-Goal Multi-Agent Path Finding (MG-MAPF) is computationally infeasible. In MG-MAPF, each agent’s chromosome encodes a complete spatio-temporal path. With \( k \) agents and an average path length \( L \), the total number of decision variables becomes \( N = k \cdot L \). Consequently, a traditional DSM constructed at the path-vertex level would have a space complexity of \( O(N^2) = O((kL)^2) \), which is prohibitively large for practical problem sizes.
 
 To overcome this limitation, we introduce a conflict-based approach to building the DSM that models dependencies at the agent level. The core assumption is that inter-agent dependencies in MG-MAPF primarily arise from direct conflicts—specifically, vertex and swap conflicts—over shared spatial-temporal resources. By quantifying these interactions, the resulting DSM is reduced to a \( k \times k \) matrix, capturing only agent-to-agent relationships.
 
@@ -474,21 +530,35 @@ Optimal Mixing (OM) is a principled recombination method first introduced in the
 
 The Conflict-Hotspot Hybrid Mixing (CHHM) operator developed in this thesis is a domain-specific realization of OM tailored for Multi-Goal Multi-Agent Path Finding (MG-MAPF). It achieves this through the integration of linkage tree described in \ref{sec:conflict_linkage} and a two-stage hybrid recombination process. CHHM then traverses this tree bottom-up, progressively applying its recombination strategy to increasingly larger clusters of interdependent agents.For each agent cluster \( C \) encountered in the traversal, CHHM applies a two-phase recombination strategy:
 
-\begin{algorithm}[h]
-\caption{IdentifyHotspots}
+% ==========================================
+% ALGORITHM 7: Identify Hotspots
+% ==========================================
+\begin{algorithm}[h!]
+\caption{Identify Hotspots}
 \label{alg:get_hotspots}
 \begin{algorithmic}[1]
-\Require Solution \( \Pi \), Cluster \( C \)
-\State Initialize empty sets \( H[a] \) for all \( a \in C \)
-\For{each conflict \( (t, a_i, a_j) \in \textsc{FindConflicts}(\Pi) \)}
-    \If{\( a_i \in C \)} \State Add \( t \) to \( H[a_i] \) \EndIf
-    \If{\( a_j \in C \)} \State Add \( t \) to \( H[a_j] \) \EndIf
+\Require Solution $solution$, Cluster $C$
+\State $hotspots \gets \Call{EmptyMap}{}$
+\ForAll{$a \in C$}
+    \State $hotspots[a] \gets \emptyset$
 \EndFor
-\State \Return \( H \)
+
+\State $conflicts \gets \Call{FindConflicts}{solution}$
+
+\ForAll{$(t, a_i, a_j) \in conflicts$}
+    \If{$a_i \in C$}
+        \State \Call{Add}{$hotspots[a_i]$, $t$}
+    \EndIf
+    \If{$a_j \in C$}
+        \State \Call{Add}{$hotspots[a_j]$, $t$}
+    \EndIf
+\EndFor
+
+\State \Return $hotspots$
 \end{algorithmic}
 \end{algorithm}
 
-In the first phase, CHHM attempts a wholesale replacement of the entire planned paths for all agents in the cluster \( C \) by substituting them from the donor solution into the current child. The resulting trial solution is evaluated, and the substitution is accepted if and only if it yields strictly better fitness. This promotes the transfer of well-coordinated multi-agent behaviors that are known to be effective in the donor. Regardless of the outcome, the opposite parent (either the donor or receiver) is retained for use in the second phase of the process. Process is illustrated in Fig. \ref{fig:stageA_path_substitution}     
+In the first phase, CHHM attempts a wholesale replacement of the entire planned paths for all agents in the cluster \( C \) by substituting them from the donor solution into the current child. The resulting trial solution is evaluated, and the substitution is accepted if and only if it yields strictly better fitness. This promotes the transfer of well-coordinated multi-agent behaviors that are known to be effective in the donor. Regardless of the outcome, the opposite parent (either the donor or receiver) is retained for use in the second phase of the process. Process is illustrated in Fig \ref{fig:stageA_path_substitution}.
 
 {\captionsetup{font=footnotesize}
 \begin{figure}[h!]
@@ -570,7 +640,7 @@ In the first phase, CHHM attempts a wholesale replacement of the entire planned 
 \end{figure}
 }
 
-The second phase focuses on fixing specific conflicts in the child solution. First, CHHM identifies \emph{conflict hotspots}---these are timesteps when agents in the current cluster \( C \) are involved in conflicts. These hotspots are detected using a conflict analysis procedure (see Algorithm~\ref{alg:get_hotspots}).To address the conflicts, CHHM constructs short \emph{temporal windows} around each hotspot. A temporal window is a small time interval (typically \( [t{-}1, t{+}1] \)) that captures the moments just before and after the conflict. If multiple windows overlap, they are merged to avoid redundant edits. The full process for generating and organizing these windows is shown in Algorithm~\ref{alg:make_windows}. Finally, for each agent in the cluster, CHHM attempts to fix conflicts by replacing the agent's path segment within each window with the corresponding segment from the other parent. If the resulting child solution is valid and does not decrease in fitness, the modification is accepted. Process is illustraded in Fig. \ref{fig:stageB_local_repair}
+The second phase focuses on fixing specific conflicts in the child solution. First, CHHM identifies \emph{conflict hotspots}---these are timesteps when agents in the current cluster \( C \) are involved in conflicts. These hotspots are detected using a conflict analysis procedure (see Algorithm~\ref{alg:get_hotspots}). To address the conflicts, CHHM constructs short \emph{temporal windows} around each hotspot. A temporal window is a small time interval (typically \( [t{-}1, t{+}1] \)) that captures the moments just before and after the conflict. If multiple windows overlap, they are merged to avoid redundant edits. The full process for generating and organizing these windows is shown in Algorithm~\ref{alg:make_windows}. Finally, for each agent in the cluster, CHHM attempts to fix conflicts by replacing the agent's path segment within each window with the corresponding segment from the other parent. If the resulting child solution is valid and does not decrease in fitness, the modification is accepted. Process is illustraded in Fig \ref{fig:stageB_local_repair}.
 
 {\captionsetup{font=footnotesize}
 \begin{figure}[h!]
@@ -652,47 +722,88 @@ The second phase focuses on fixing specific conflicts in the child solution. Fir
 \end{figure}
 }
 
-\begin{algorithm}[h]
-\caption{GenerateConflictWindows}
+% ==========================================
+% ALGORITHM 8: Generate Windows
+% ==========================================
+\begin{algorithm}[h!]
+\caption{Generate Conflict Windows}
 \label{alg:make_windows}
 \begin{algorithmic}[1]
-\Require Hotspot map \( H \)
-\For{each agent \( a \in H \)}
-    \State Create small window \( [t{-}1, t{+}1] \) for each \( t \in H[a] \)
-    \State Merge overlapping intervals
-    \State Sort windows for \( a \) by length
-    \State \( W[a] \gets \) merged, sorted list
+\Require Hotspots $hotspots$
+\State $windowsMap \gets \Call{EmptyMap}{}$
+
+\ForAll{$agent$ \textbf{in} $hotspots$}
+    \State $times \gets hotspots[agent]$
+    
+    \Comment{Create intervals $[t-1, t+1]$}
+    \State $intervals \gets \Call{CreateIntervals}{times, \text{radius}=1}$ 
+    
+    \State $intervals \gets \Call{MergeOverlapping}{intervals}$
+    \State $intervals \gets \Call{SortByLength}{intervals}$
+    
+    \State $windowsMap[agent] \gets intervals$
 \EndFor
-\State \Return \( W \)
+
+\State \Return $windowsMap$
 \end{algorithmic}
 \end{algorithm}
 
-\begin{algorithm}[h]
+% ==========================================
+% ALGORITHM 9: CHHM Operator
+% ==========================================
+\begin{algorithm}[h!]
 \caption{Conflict-Hotspot Hybrid Mixing (CHHM)}
 \label{alg:chhm_operator}
 \begin{algorithmic}[1]
-\Require Receiver \( \Pi_{\text{recv}} \), Donor \( \Pi_{\text{donor}} \), Population \( \mathcal{P} \)
-\State \( \Pi_{\text{child}} \gets \Pi_{\text{recv}} \), \( f_{\text{child}} \gets F(\Pi_{\text{child}}) \)
-\State Build DSM from \( \mathcal{P} \), then build linkage tree \( \mathcal{L} \)
-\For{each agent cluster \( C \in \mathcal{L} \)}
-    \State Try full-path replacement from donor for all \( a \in C \)
-    \State Accept if improves fitness; set opposing source accordingly
-    \State Detect hotspots: \( H \gets \textsc{IdentifyHotspots}(\Pi_{\text{child}}, C) \)
-    \State Generate windows: \( W \gets \textsc{GenerateConflictWindows}(H) \)
-    \For{each \( a \in C \), and window \( [t_s, t_e] \in W[a] \)}
-        \State Swap path segment \( [t_s{:}t_e] \) from opposing source
-        \State Repair and evaluate; accept if not worse
+\Require Receiver $recvSol$, Donor $donorSol$, Population $P$
+\State $childSol \gets recvSol$
+\State $bestFitness \gets \Call{Fitness}{childSol}$
+
+\Comment{Build Dependency Structure Matrix and Linkage Tree}
+\State $dsm \gets \Call{BuildDSM}{P}$
+\State $linkageTree \gets \Call{BuildLinkageTree}{dsm}$
+
+\ForAll{$cluster$ \textbf{in} $linkageTree$}
+    \Comment{Phase 1: Full Path Replacement}
+    \State $backupSol \gets childSol$
+    \State \Call{ReplacePaths}{childSol, donorSol, cluster}
+    
+    \If{$\Call{Fitness}{childSol} < bestFitness$}
+        \State $bestFitness \gets \Call{Fitness}{childSol}$
+        \State $opposingSource \gets recvSol$
+    \Else
+        \State $childSol \gets backupSol$ \Comment{Revert if no improvement}
+        \State $opposingSource \gets donorSol$
+    \EndIf
+
+    \Comment{Phase 2: Window-based Crossover}
+    \State $hotspots \gets \Call{IdentifyHotspots}{childSol, cluster}$
+    \State $windows \gets \Call{GenerateConflictWindows}{hotspots}$
+    
+    \ForAll{$agent$ \textbf{in} $cluster$}
+        \ForAll{$window$ \textbf{in} $windows[agent]$}
+            \State $backupSol \gets childSol$
+            \State $start, end \gets window$
+            
+            \State \Call{SwapSegment}{childSol, opposingSource, agent, start, end}
+            \State $childSol \gets \Call{Repair}{childSol}$
+            
+            \State $newFitness \gets \Call{Fitness}{childSol}$
+            
+            \If{$newFitness \leq bestFitness$}
+                \State $bestFitness \gets newFitness$
+            \Else
+                \State $childSol \gets backupSol$ \Comment{Revert if worse}
+            \EndIf
+        \EndFor
     \EndFor
 \EndFor
-\State \Return \( \Pi_{\text{child}} \)
+
+\State \Return $childSol$
 \end{algorithmic}
 \end{algorithm}
 
 This two-phase structure allows CHHM to simultaneously preserve coordinated agent behavior and eliminate local conflicts. By coupling coarse-grained coordinated substitution with fine-grained conflict-aware splicing, CHHM enables fitness-preserving, structure-aware recombination. This strategy is particularly well-suited for MG-MAPF, where high-quality solutions depend both on global agent coordination and precise conflict resolution. The complete procedure is presented in Algorithm~\ref{alg:chhm_operator}.
-
-
-
-
 
 
 \section{Conclusion}
