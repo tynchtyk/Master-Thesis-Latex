@@ -3,3 +3,63 @@
 
 \chapter*{Summary}
 
+This thesis investigated the Multi-Goal Multi-Agent Path Finding (MG-MAPF) problem,
+with a focus on scalable solution methods capable of producing high-quality plans
+under strict runtime constraints.
+MG-MAPF significantly extends classical MAPF by requiring each agent to visit
+multiple goals, resulting in longer paths, increased temporal coupling, and substantially
+higher interaction density.
+These characteristics quickly render optimal or tightly coupled planning approaches
+computationally impractical in realistic environments such as automated warehouses.
+
+To address this challenge, the thesis proposed a domain-adapted evolutionary framework
+based on the Parameter-less Population Pyramid (P3).
+Rather than attempting to enforce feasibility through global coordination or exhaustive
+search, the central idea was to exploit conflict structure as an informative signal that can
+guide recombination and local improvement.
+The resulting framework combines path-based solution encoding, partial fitness
+evaluation, specialized mutation operators, and local search with a novel,
+conflict-driven recombination strategy.
+
+The core contribution of this work is the Conflict-Hotspot Hybrid Mixing (CHHM)
+operator.
+CHHM departs from blind or coarse-grained evolutionary recombination by explicitly
+modeling inter-agent dependencies derived from observed conflicts.
+These dependencies are captured at the agent level through a conflict-based linkage
+model and used to guide a two-stage hybrid mixing process.
+By combining coordinated path substitution with fine-grained, hotspot-localized
+segment replacement, CHHM preserves useful multi-agent coordination patterns while
+selectively modifying only those parts of the solution that cause conflicts.
+
+An extensive experimental evaluation was conducted across three structurally distinct
+environments, ranging from open random grids to structured room layouts and
+warehouse-like maps with pronounced bottlenecks.
+The results show that MG-MAPF difficulty is governed primarily by interaction density
+and temporal coupling rather than map size alone.
+As the number of agents and goals increases, feasible solutions increasingly rely on
+fragile coordination patterns that must be preserved during search.
+
+The experiments demonstrate that standard evolutionary recombination fails rapidly
+in this regime.
+Blind crossover disrupts previously valid coordination, leading to early stagnation and
+poor anytime behavior.
+Coarse-grained conflict grouping delays this failure but often over-constrains the search,
+resulting in inflated path costs and persistent residual conflicts.
+In contrast, CHHM consistently extends the empirical feasibility boundary, reduces
+residual conflicts, and achieves lower solution costs whenever progress is possible.
+
+Importantly, the results highlight that increasing map size primarily affects performance
+indirectly, through longer paths and extended temporal horizons.
+Longer paths enlarge the mutation neighborhood and reduce the effectiveness of local
+search, making conflict-aware recombination increasingly critical.
+By focusing search effort on structurally relevant conflict regions, CHHM mitigates
+these effects and remains effective under a fixed runtime budget.
+
+Overall, this thesis shows that treating conflicts as structural information rather than
+pure penalties enables more robust and scalable evolutionary planning for MG-MAPF.
+The proposed framework bridges the gap between fast but fragile heuristic methods and
+computationally expensive optimal planners.
+It provides a practical foundation for real-world multi-robot systems operating in
+constrained, high-density environments, and suggests that future MAPF solvers should
+move away from blind optimization toward topology- and conflict-aware search
+strategies.

@@ -124,23 +124,34 @@ This representation supports flexible encoding of MG-MAPF solutions; however, ge
 \subsection{Fitness Function}
 \label{sec:fitness_function}
 
-The fitness function is a critical component of the evolutionary algorithm, as it quantifies the quality of each candidate solution (chromosome) and guides the selection process. For the Multi-Goal Multi-Agent Path Finding (MG-MAPF) problem, a solution must be evaluated on two distinct axes: its efficiency (the cost of the paths) and its feasibility (the absence of collisions).
+The fitness function evaluates the quality of each candidate solution (chromosome) and guides the evolutionary search toward efficient and feasible multi-agent plans. In the Multi-Goal Multi-Agent Path Finding (MG-MAPF) problem, solution quality is determined by two competing aspects: path efficiency and collision avoidance.
 
-To achieve this, a penalty-based approach is employed, which combines both objectives into a single fitness value to be minimized. This method treats collisions as soft constraints, where violations incur a significant penalty, creating a strong selective pressure that favors the generation of conflict-free paths. The fitness $F(\Pi)$ for a given chromosome $\Pi$ is formally defined as:
+To unify these objectives, a penalty-based formulation is adopted, where collisions are treated as soft constraints. Infeasible solutions are permitted during search but incur a substantial penalty, creating a strong selective pressure toward feasibility. The fitness function $F(\Pi)$ for a chromosome $\Pi$ is defined as:
 \begin{equation}
-    F(\Pi) = \text{SoC}(\Pi) + W_{\text{conflict}} \cdot C(\Pi)
+    F(\Pi) = \text{SoC}(\Pi) + W_{\text{conflict}} \cdot C(\Pi),
     \label{eq:fitness_function_methodology}
 \end{equation}
+where $\text{SoC}(\Pi)$ is the Sum-of-Costs and $C(\Pi)$ denotes the total number of detected conflicts.
 
-The components of this function are as follows. The first term, Sum-of-Costs ($\text{SoC}(\Pi)$), is the primary optimization objective. It represents the cumulative travel time across all agents and is defined as the sum of their individual costs:
+The Sum-of-Costs is the primary optimization objective and represents the cumulative travel time of all agents:
 \begin{equation}
-    \text{SoC}(\Pi) = \sum_{i=1}^{k} Cost(a_i)
+    \text{SoC}(\Pi) = \sum_{i=1}^{k} \text{Cost}(a_i),
 \end{equation}
-The individual cost for an agent, $Cost(a_i)$, is formally the time step at which that agent visits its final required goal:
+where the individual cost of agent $a_i$ is defined as the time step at which the agent has completed all assigned goals:
 \begin{equation}
-    Cost(a_i) = \min \{t_c \mid (\forall v_g \in g(a_i)) (\exists t \le t_c : s_t(a_i) = v_g)\}
+    \text{Cost}(a_i) = \min \{ t_c \mid (\forall v_g \in g(a_i)) (\exists\, t \leq t_c : s_t(a_i) = v_g) \}.
 \end{equation}
-The second term is the penalty, where $C(\Pi)$ is the total Conflict Count, determined by simulating the agents' movements and counting all vertex and swapping conflicts. This count is multiplied by the Conflict Penalty Weight, $W_{\text{conflict}}$, a large constant value whose magnitude ensures that a solution with even one conflict is assigned a significantly worse (higher) fitness score than any conflict-free solution. This strategy strongly prioritizes the search for feasibility before optimizing for path efficiency.
+
+The second term of the fitness function enforces feasibility. The conflict count $C(\Pi)$ is obtained by simulating agent trajectories and counting both vertex conflicts and edge-swapping conflicts. Each conflict is multiplied by a penalty weight $W_{\text{conflict}}$.
+
+Rather than using a fixed, arbitrarily large constant, the conflict penalty weight is computed dynamically for each problem instance based on a lower bound of the path cost:
+\begin{equation}
+    W_{\text{conflict}} = 2 \sum_{i=1}^{k} \text{LB}(a_i),
+    \label{eq:adaptive_penalty}
+\end{equation}
+where $\text{LB}(a_i)$ denotes the shortest-path distance for agent $a_i$ ignoring other agents.
+
+This formulation ensures that the fitness value of any solution containing at least one conflict exceeds the cost of any reasonable conflict-free solution, thereby prioritizing feasibility while preserving numerical stability. By scaling the penalty with problem size, the fitness landscape remains comparable across different maps and agent densities, facilitating convergence analysis and visualization.
 
 \subsubsection{Conflict Detection}
 \label{sec:conflict_detection}
@@ -283,7 +294,7 @@ The second method, Randomized Waypoint Path Construction, builds a randomized to
 \end{algorithmic}
 \end{algorithm}
 
-After a path has been generated for every agent using this mixed-strategy approach, the complete individual undergoes a final path repair (see \ref{sec:repair}) step to ensure its topological validity before it is passed to the First Improvement Hill-Climber (FIHC) (see \ref{sec:fihc}) \cite{goldman2015} for local refinement.
+After a path has been generated for every agent using this mixed-strategy approach, the complete individual undergoes a final path repair (see \ref{subsec:repair}) step to ensure its topological validity before it is passed to the First Improvement Hill-Climber (FIHC) (see \ref{sec:fihc}) \cite{goldman2015} for local refinement.
 
 \subsection{Specialized Mutation Operators}
 \label{sec:mutation_operators}
@@ -377,14 +388,40 @@ Each operator is applied with equal probability during mutation, ensuring a bala
     \label{fig:delete_mutation}
 \end{figure}
 
-\subsection{First Improvement Hill-ClimberFIHC}
+\subsection{First Improvement Hill-Climber (FIHC)}
 \label{sec:fihc}
 
-To complement the global exploration of the evolutionary algorithm, our methodology incorporates a local search heuristic to perform rapid solution refinement. The specific method employed is a First Improvement Hill-Climber (FIHC) \cite{goldman2015}. This greedy and efficient heuristic iteratively explores the neighborhood of a given solution and immediately accepts the very first modification that yields an improvement in fitness.
+To complement the global exploration of the evolutionary algorithm, our methodology
+incorporates a local search heuristic to perform rapid solution refinement. The specific
+method employed is a First Improvement Hill-Climber (FIHC)~\cite{goldman2015}. This
+greedy and efficient heuristic iteratively explores the neighborhood of a given solution
+and immediately accepts the very first modification that yields an improvement in fitness.
 
-A critical aspect of our FIHC implementation is managing the computational cost of neighborhood exploration. For any given agent, the number of possible mutations (e.g., all pairs of vertices to rewire) can be vast. To exhaustively test all of them would be prohibitively slow. Therefore, instead of a full neighborhood search, the FIHC performs a probabilistic search with a limited number of trials for each mutation type. For example, when applying the Rewire Mutation, it only samples a small number of random pairs. This makes the local search computationally feasible while still effectively exploring the neighborhood for improvements.
+A critical aspect of our FIHC implementation is managing the computational cost of
+neighborhood exploration. For any given agent, the number of possible mutations (e.g.,
+all pairs of vertices to rewire) can be very large. Exhaustively evaluating all such
+neighbors would be prohibitively slow. Therefore, instead of a full neighborhood search,
+the FIHC performs a probabilistic search with a limited number of trials for each mutation
+type, where mutation instances are sampled uniformly at random.
 
-The FIHC process is formalized in Algorithm~\ref{alg:fihc}. The algorithm systematically cycles through each agent in a randomized order. For each agent, it attempts a small number of random mutations of each type. As soon as any trial produces a neighboring solution with a better fitness score, that new solution is accepted, and the entire search process restarts from that new, improved point. The hill-climbing terminates only when a full pass through all agents and all sampled mutations fails to find any further improvement.
+For each agent $a_i$ with path $\tau_i$, the number of trials per mutation operator is
+determined as
+\begin{equation}
+    T_i = \min\!\left(T_{\max}, \max\!\left(T_{\min}, \left\lfloor \alpha \, |\tau_i| \right\rfloor \right)\right),
+\end{equation}
+where $|\tau_i|$ denotes the length of the agent’s path, $\alpha$ is a scaling factor,
+and $T_{\min}$ and $T_{\max}$ are lower and upper bounds on the number of trials,
+respectively. This formulation allows the sampling effort to grow with the size of the
+neighborhood while preventing excessive computational cost.
+
+The FIHC process is formalized in Algorithm~\ref{alg:fihc}. The algorithm systematically
+cycles through all agents in a randomized order. For each agent, it attempts at most
+$T_i$ random mutations of each type. As soon as any trial produces a neighboring
+solution with a better fitness score, that solution is immediately accepted, and the
+entire search process restarts from the new, improved state. The hill-climbing procedure
+terminates only when a full pass through all agents and all sampled mutations fails to
+find any further improvement.
+
 
 % ==========================================
 % ALGORITHM 5: FIHC
@@ -489,6 +526,75 @@ The algorithm’s operation is formalized in Algorithm~\ref{alg:path_repair}. It
 The central contribution of this thesis is a novel, domain-specific procedure for performing recombination within the Parameter-less Population Pyramid (P3) evolutionary framework. This procedure, termed the \textbf{Conflict-Hotspot Hybrid Mixing (CHHM)} operator, serves as the intelligent core of the framework’s standard Optimal Mixing (OM) component~\cite{dushatskiy2021pgomea, goldman2015}. CHHM leverages a linkage tree constructed from a conflict-driven Dependency Structure Matrix (DSM) to capture inter-agent dependencies that arise due to spatial-temporal conflicts. This linkage model is then used to guide a two-stage hybrid mixing strategy that simultaneously preserves coordinated agent behaviors and actively resolves conflicts. 
 
 We begin by introducing the construction of the linkage tree, followed by a detailed explanation of the CHHM operator.
+% ==========================================
+% ALGORITHM 7: Build Robot DSM
+% ==========================================
+% ==========================================
+% ALGORITHM: Build Robot DSM from Conflicts
+% ==========================================
+% \begin{algorithm}[h!]
+% \caption{BuildAgentDSM (Conflict-Entropy DSM)}
+% \label{alg:build_robot_dsm}
+% \begin{algorithmic}[1]
+% \Require Population $\mathcal{P}$ of solutions; Agents $A=\{a_0,\dots,a_{k-1}\}$; $\epsilon$
+% \Ensure DSM matrix $D \in [0,1]^{k\times k}$ or \textit{null} if not defined
+
+% \State $k \gets \Call{Size}{A}$
+% \State $m \gets \Call{Size}{\mathcal{P}}$
+% \If{$m = 0 \lor k \le 1$}
+%     \State \Return \textit{null}
+% \EndIf
+
+% \Comment{Count in how many solutions each agent pair conflicts at least once}
+% \State $conflictCount \gets \Call{ZeroMatrix}{k,k}$
+% \ForAll{$solution$ \textbf{in} $\mathcal{P}$}
+%     \State $seenPairs \gets \Call{EmptySet}{}$
+%     \ForAll{$(\textit{type}, t, x, a_i, a_j)$ \textbf{in} $\Call{FindConflicts}{solution}$}
+%         \State $(i,j) \gets \Call{SortPair}{a_i, a_j}$
+%         \If{$(i,j) \notin seenPairs$}
+%             \State $conflictCount[i,j] \gets conflictCount[i,j] + 1$
+%             \State \Call{Insert}{$seenPairs,(i,j)$}
+%         \EndIf
+%     \EndFor
+% \EndFor
+
+% \Comment{Compute pairwise entropy and per-agent maximum entropy}
+% \State $H_{\max} \gets \Call{ZeroVector}{k}$
+% \State $D \gets \Call{OnesMatrix}{k,k}$
+
+% \For{$i \gets 0$ to $k-1$}
+%     \For{$j \gets i+1$ to $k-1$}
+%         \State $p \gets conflictCount[i,j] / m$
+%         \If{$p < \epsilon \lor p > 1-\epsilon$}
+%             \State $H \gets 0$
+%         \Else
+%             \State $H \gets -p\log_2(p) - (1-p)\log_2(1-p)$
+%         \EndIf
+%         \State $H_{\max}[i] \gets \max(H_{\max}[i], H)$
+%         \State $H_{\max}[j] \gets \max(H_{\max}[j], H)$
+%         \State $D[i,j] \gets D[j,i] \gets 1 - H$
+%     \EndFor
+% \EndFor
+
+% \Comment{Normalize dissimilarities by $\max(H_{\max,i}, H_{\max,j})$}
+% \For{$i \gets 0$ to $k-1$}
+%     \For{$j \gets i+1$ to $k-1$}
+%         \State $h \gets \max(H_{\max}[i], H_{\max}[j])$
+%         \If{$h < \epsilon$}
+%             \State $D[i,j] \gets D[j,i] \gets 1$
+%         \Else
+%             \State $D[i,j] \gets D[j,i] \gets (D[i,j] / h)$
+%         \EndIf
+%     \EndFor
+% \EndFor
+
+% \State \Return $D$
+% \end{algorithmic}
+% \end{algorithm}
+
+
+
+
 
 \subsection{Linkage Tree}
 \label{sec:conflict_linkage}
@@ -520,8 +626,87 @@ The normalized dissimilarity between agents is then:
         1 - \frac{H(a_i, a_j)}{\max(H_{\max,i}, H_{\max,j})} & \text{otherwise}.
     \end{cases}
 \end{equation}
-
+% The procedures for building the agent-level DSM is summarized in Algorithm~\ref{alg:build_robot_dsm}.
 This DSM provides a compact representation of the problem structure at the agent level and is subsequently used to build the linkage tree, as described earlier in Section~\ref{subsubsec:linkage_tree}.
+
+
+% % ==========================================
+% % ALGORITHM: BuildLinkageTree 
+% % ==========================================
+% \begin{algorithm}[h!]
+% \caption{BuildLinkageTree}
+% \label{alg:build_linkage_tree}
+% \begin{algorithmic}[1]
+% \Require DSM dissimilarity matrix $D \in [0,1]^{n\times n}$
+% \Ensure Flattened linkage tree $\mathcal{L}$ (clusters in DFS order)
+
+% \State $n \gets \Call{Size}{D}$
+% \If{$n \le 1$}
+%     \State \Return $[[0]]$
+% \EndIf
+
+% \Comment{Initialize singleton clusters}
+% \State $clusters \gets [ [0], [1], \dots, [n-1] ]$
+% \State $clusterSize \gets [1,1,\dots,1]$
+% \State $children \gets \Call{EmptyMap}{}$
+
+% \Comment{Working distance matrix over active clusters}
+% \State $dist \gets \Call{Copy}{D}$
+% \State \Call{SetDiagonal}{$dist, \infty$}
+% \State $activeIds \gets [0,1,\dots,n-1]$
+% \State $nextId \gets n$
+
+% \While{$\lvert activeIds\rvert > 1$}
+%     \State $(r,c) \gets \Call{ArgMinOffDiagonal}{dist}$
+%     \If{$dist[r,c] = \infty$}
+%         \State \textbf{break}
+%     \EndIf
+
+%     \State $leftId \gets activeIds[r]$, $rightId \gets activeIds[c]$
+%     \State $newCluster \gets clusters[leftId] \cup clusters[rightId]$
+%     \State $clusters[nextId] \gets newCluster$
+%     \State $children[nextId] \gets (leftId, rightId)$
+%     \State $newSize \gets clusterSize[leftId] + clusterSize[rightId]$
+%     \State $clusterSize[nextId] \gets newSize$
+
+%     \Comment{UPGMA update: weighted average distance to all other clusters}
+%     \State $keep \gets \Call{IndicesExcept}{0..\lvert activeIds\rvert-1,\{r,c\}}$
+
+%     \State $newDistRow \gets \Call{EmptyList}{}$
+%     \ForAll{$q$ \textbf{in} $keep$}
+%         \State $otherId \gets activeIds[q]$
+%         \State $d \gets \frac{
+%             clusterSize[leftId]\cdot dist[r,q] + clusterSize[rightId]\cdot dist[c,q]
+%         }{
+%             clusterSize[leftId] + clusterSize[rightId]
+%         }$
+%         \State \Call{Append}{$newDistRow, d$}
+%     \EndFor
+
+%     \Comment{Remove merged rows/cols and append the new cluster distances}
+%     \State $dist \gets \Call{SubMatrix}{dist, keep, keep}$
+%     \State $dist \gets \Call{AppendRowCol}{dist, newDistRow, \infty}$
+
+%     \State $activeIds \gets \Call{SubList}{activeIds, keep}$
+%     \State \Call{Append}{$activeIds, nextId$}
+%     \State $nextId \gets nextId + 1$
+% \EndWhile
+
+% \Comment{Flatten the binary tree via DFS post-order}
+% \State $\mathcal{L} \gets \Call{EmptyList}{}$
+% \Function{DFS}{$nodeId$}
+%     \If{$nodeId \in children$}
+%         \State \Call{DFS}{$children[nodeId].left$}
+%         \State \Call{DFS}{$children[nodeId].right$}
+%     \EndIf
+%     \State \Call{Append}{$\mathcal{L}$, $clusters[nodeId]$}
+% \EndFunction
+
+% \State $rootId \gets nextId - 1$
+% \State \Call{DFS}{$rootId$}
+% \State \Return $\mathcal{L}$
+% \end{algorithmic}
+% \end{algorithm}
 
 \subsection{The Conflict-Hotspot Hybrid Mixing (CHHM)}
 \label{sec:chhm_procedure}
